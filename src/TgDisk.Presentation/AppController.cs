@@ -112,7 +112,9 @@ public sealed class AppController : ObservableObject
         try
         {
             var winfsp = _hosts.DetectWinFsp();
-            if (winfsp is not { IsSupported: true })
+            bool winfspOk = winfsp is { IsSupported: true };
+            var fallback = Config.MountMode == "webdav" || (!winfspOk && Config.MountMode == "auto") ? _hosts.CreateFallbackHost(_log) : null;
+            if (!winfspOk && fallback is null)
             {
                 Message = winfsp is null ? Strings.WinFspMissing : Strings.WinFspOld;
                 State = AppState.NeedsWinFsp; return;
@@ -139,9 +141,9 @@ public sealed class AppController : ObservableObject
             _fs = new DriveFileSystem(_engine, TimeSpan.FromSeconds(Config.FlushDelaySeconds), _log);
             await _engine.RunOutboxAsync(ct).ConfigureAwait(false); // oldingi sessiyadan qolgan yuklashlar
 
-            _host = _hosts.CreateHost(_log);
+            _host = fallback ?? _hosts.CreateHost(_log);
             await _host.MountAsync(_fs, new MountOptions(Config.DriveLetter, "TgDisk", (long)Config.TotalSizeGiB << 30), ct).ConfigureAwait(false);
-            Message = null;
+            Message = fallback is null ? null : (_host.AccessInfo is { } url ? Strings.FallbackUnmapped(url) : Strings.FallbackActive);
             State = AppState.Mounted;
             StartSyncLoop();
         }

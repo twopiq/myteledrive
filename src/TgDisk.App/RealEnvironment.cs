@@ -30,4 +30,5 @@ internal sealed class WinFspHostFactory : IDriveHostFactory
 {
     public WinFspInstall? DetectWinFsp() => WinFspLocator.Detect();
     public IVirtualDriveHost CreateHost(Action<string>? log) => new WinFspDriveHost(log);
+    public IVirtualDriveHost? CreateFallbackHost(Action<string>? log) => new TgDisk.Mount.WebDav.WebDavDriveHost(log);
 }

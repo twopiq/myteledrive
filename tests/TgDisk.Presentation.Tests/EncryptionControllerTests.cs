@@ -162,3 +162,71 @@ public class PeriodicSyncTests
         Assert.Equal(AppState.Stopped, c.State);
     }
 }
+
+public class FallbackModeTests
+{
+    private static async Task<(Sandbox Sb, AppController C)> StartAsync(Action<Sandbox> cfg)
+    {
+        var sb = new Sandbox();
+        cfg(sb);
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        var c = sb.Controller();
+        await c.InitializeAsync();
+        return (sb, c);
+    }
+
+    [Fact]
+    public async Task Auto_NoWinFsp_UsesFallback_AndExplains()
+    {
+        var (sb, c) = await StartAsync(s => { s.Hosts.Install = null; s.Hosts.Fallback = new FakeHost { AccessInfo = "http://127.0.0.1:1/x/" }; });
+        using var _ = sb;
+        Assert.Equal(AppState.Mounted, c.State);
+        Assert.True(sb.Hosts.Fallback!.IsMounted);
+        Assert.False(sb.Hosts.Host.IsMounted);
+        Assert.Contains("http://127.0.0.1:1/x/", c.Message);
+    }
+
+    [Fact]
+    public async Task Auto_NoWinFsp_MappedFallback_ShowsInfoMessage()
+    {
+        var (sb, c) = await StartAsync(s => { s.Hosts.Install = null; s.Hosts.Fallback = new FakeHost(); });
+        using var _ = sb;
+        Assert.Equal(AppState.Mounted, c.State);
+        Assert.Contains("WebDAV", c.Message);
+    }
+
+    [Fact]
+    public async Task Auto_WithWinFsp_PrefersWinFsp()
+    {
+        var (sb, c) = await StartAsync(s => s.Hosts.Fallback = new FakeHost());
+        using var _ = sb;
+        Assert.True(sb.Hosts.Host.IsMounted);
+        Assert.False(sb.Hosts.Fallback!.IsMounted);
+        Assert.Null(c.Message);
+    }
+
+    [Fact]
+    public async Task ForcedWebDav_UsesFallbackEvenWithWinFsp()
+    {
+        var (sb, c) = await StartAsync(s => { s.Config = s.Config with { MountMode = "webdav" }; s.Hosts.Fallback = new FakeHost(); });
+        using var _ = sb;
+        Assert.True(sb.Hosts.Fallback!.IsMounted);
+        Assert.False(sb.Hosts.Host.IsMounted);
+    }
+
+    [Fact]
+    public async Task WinFspOnlyMode_DoesNotFallBack()
+    {
+        var (sb, c) = await StartAsync(s => { s.Config = s.Config with { MountMode = "winfsp" }; s.Hosts.Install = null; s.Hosts.Fallback = new FakeHost(); });
+        using var _ = sb;
+        Assert.Equal(AppState.NeedsWinFsp, c.State);
+        Assert.False(sb.Hosts.Fallback!.IsMounted);
+    }
+
+    [Fact]
+    public void MountMode_Normalizes()
+    {
+        Assert.Equal("auto", new AppConfig { MountMode = "zzz" }.Normalize().MountMode);
+        Assert.Equal("webdav", new AppConfig { MountMode = "webdav" }.Normalize().MountMode);
+    }
+}

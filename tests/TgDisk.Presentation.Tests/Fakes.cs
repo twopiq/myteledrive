@@ -33,6 +33,7 @@ public sealed class FakeHost : IVirtualDriveHost
 {
     public MountCapabilities Capabilities { get; } = new(long.MaxValue, true, "Fake");
     public bool IsMounted { get; private set; }
+    public string? AccessInfo { get; set; }
     public DriveFileSystem? Fs; public MountOptions? Options; public bool FailMount;
     public Task MountAsync(DriveFileSystem fs, MountOptions options, CancellationToken ct)
     {
@@ -49,6 +50,8 @@ public sealed class FakeHosts : IDriveHostFactory
     public FakeHost Host = new();
     public WinFspInstall? DetectWinFsp() => Install;
     public IVirtualDriveHost CreateHost(Action<string>? log) => Host;
+    public FakeHost? Fallback;
+    public IVirtualDriveHost? CreateFallbackHost(Action<string>? log) => Fallback;
 }
 
 public sealed class Sandbox : IDisposable

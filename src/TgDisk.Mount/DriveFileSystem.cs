@@ -26,6 +26,9 @@ public sealed class DriveFileSystem : IDisposable
             id => _engine.FlushAsync(id), (id, e) => _log?.Invoke($"Yuklash xatosi ({id:N}): {e.GetType().Name}: {e.Message}"));
     }
 
+    /// <summary>Dvigatel (WebDAV kabi boshqa hostlar to'g'ridan-to'g'ri ishlatadi).</summary>
+    public DriveEngine Engine => _engine;
+
     public int PendingFlushes => _flusher.Pending;
     public Task FlushAllAsync() => _flusher.FlushAllAsync();
 

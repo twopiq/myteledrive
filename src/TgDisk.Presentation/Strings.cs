@@ -95,6 +95,13 @@ public static class Strings
     public static string PendingUploadsLeft(int n) => T($"{n} ta fayl yuklanmagan; keyingi ishga tushirishda davom etadi.",
         $"{n} file(s) not uploaded yet; will continue on next start.", $"Не загружено файлов: {n}; продолжится при следующем запуске.");
 
+    public static string FallbackActive => T("WinFsp yo'q — zaxira WebDAV rejimi ishlayapti (administrator huquqi kerak emas).",
+        "WinFsp is missing — the fallback WebDAV mode is active (no administrator rights needed).",
+        "WinFsp не найден — работает резервный режим WebDAV (права администратора не нужны).");
+    public static string FallbackUnmapped(string url) => T($"WebDAV ishlayapti, lekin disk harfiga ulanmadi (WebClient xizmati yoqilganmi?). Explorer'da «Tarmoq joyi» sifatida qo'shing: {url}",
+        $"WebDAV is running but could not be mapped to a drive letter (is the WebClient service enabled?). Add it in Explorer as a network location: {url}",
+        $"WebDAV работает, но не подключён к букве диска (включена ли служба WebClient?). Добавьте как сетевое расположение в проводнике: {url}");
+
     // Shifrlash oynasi
     public static string EncPasswordShort => T("Parol kamida 8 belgi bo'lsin.", "Use at least 8 characters.", "Пароль не короче 8 символов.");
     public static string EncEnabledNote => T("Yoqildi. Tiklash kalitini hoziroq yozib oling!", "Enabled. Write down the recovery key now!", "Включено. Запишите ключ восстановления сейчас!");

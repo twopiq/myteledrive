@@ -12,6 +12,8 @@ public interface IVirtualDriveHost : IAsyncDisposable
 {
     MountCapabilities Capabilities { get; }
     bool IsMounted { get; }
+    /// <summary>Zaxira rejimlarda foydalanuvchiga ko'rsatiladigan manzil (masalan WebDAV URL); disk harfiga ulangan bo'lsa null.</summary>
+    string? AccessInfo => null;
     Task MountAsync(DriveFileSystem fs, MountOptions options, CancellationToken ct);
     Task UnmountAsync(CancellationToken ct);
 }

@@ -18,6 +18,8 @@ public interface IDriveHostFactory
 {
     WinFspInstall? DetectWinFsp();
     IVirtualDriveHost CreateHost(Action<string>? log);
+    /// <summary>WinFsp'siz zaxira host (WebDAV). null — zaxira rejim yo'q.</summary>
+    IVirtualDriveHost? CreateFallbackHost(Action<string>? log) => null;
 }
 
 public sealed record LoginResult(ISecretVault Vault, ITelegramGateway Gateway);

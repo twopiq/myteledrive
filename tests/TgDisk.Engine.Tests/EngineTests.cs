@@ -217,6 +217,7 @@ public class DriveEngineTests
     public async Task DeleteThenPurge_RemovesTelegramMessages()
     {
         await using var e = await Env.CreateAsync();
+        e.Engine.PurgeDelaySeconds = 3600; // avtomatik tozalash bu testda kutilmaydi
         await e.PutAsync(@"\gone.bin", RandomNumberGenerator.GetBytes((int)(3 * MiB)));
         Assert.Equal(2, CountMessages(e));
         e.Engine.Delete(@"\gone.bin");
@@ -225,6 +226,18 @@ public class DriveEngineTests
         await e.Engine.PurgeDeletedAsync();
         Assert.Equal(0, CountMessages(e));
         Assert.Empty(e.Meta.DeletedWithContent());
+    }
+
+    [Fact]
+    public async Task Delete_AutomaticallyRemovesTelegramMessagesInBackground()
+    {
+        await using var e = await Env.CreateAsync();
+        e.Engine.PurgeDelaySeconds = 0;
+        await e.PutAsync(@"\auto.bin", RandomNumberGenerator.GetBytes((int)(3 * MiB)));
+        Assert.Equal(2, CountMessages(e));
+        e.Engine.Delete(@"\auto.bin");
+        for (int i = 0; i < 100 && CountMessages(e) > 0; i++) await Task.Delay(50);
+        Assert.Equal(0, CountMessages(e));
     }
 
     [Fact]

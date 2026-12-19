@@ -358,6 +358,7 @@ public sealed class AppController : ObservableObject
         try
         {
             await _engine.RunOutboxAsync(ct).ConfigureAwait(false);
+            await _engine.PurgeDeletedAsync(ct).ConfigureAwait(false); // o'chirilgan fayllarni Telegram'dan ham tozalash
             await SyncIndexAsync(ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException) { _log("Davriy sinxronlash xatosi: " + LogRedactor.Redact(e.Message)); }

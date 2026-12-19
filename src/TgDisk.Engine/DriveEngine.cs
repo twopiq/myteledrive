@@ -137,7 +137,25 @@ public sealed class DriveEngine : IAsyncDisposable
         DropStaging(n.Id);
         _outbox.Remove(n.Id);
         _meta.Delete(n.Id);
+        SchedulePurge();
     }
+
+    private int _purgeRunning;
+
+    /// <summary>O'chirilgan fayllarning Telegram xabarlarini fonda (qisqa kechikish bilan) o'chiradi. Xato bo'lsa — keyingi davriy sinxronlashda qayta uriniladi.</summary>
+    private void SchedulePurge()
+    {
+        if (Interlocked.CompareExchange(ref _purgeRunning, 1, 0) != 0) return;
+        _ = Task.Run(async () =>
+        {
+            try { await Task.Delay(TimeSpan.FromSeconds(PurgeDelaySeconds)).ConfigureAwait(false); await PurgeDeletedAsync().ConfigureAwait(false); }
+            catch (Exception e) { Log?.Invoke("Telegram'dan o'chirish xatosi (keyin qayta uriniladi): " + e.Message); }
+            finally { Interlocked.Exchange(ref _purgeRunning, 0); }
+        });
+    }
+
+    /// <summary>O'chirishdan Telegram'dan tozalashgacha kutish (ketma-ket ko'p faylni bitta partiyaga yig'ish uchun). Testlarda 0.</summary>
+    public double PurgeDelaySeconds { get; set; } = 2;
 
     public void SetAttributes(string path, FileAttributes attrs, DateTimeOffset? modified = null)
     {

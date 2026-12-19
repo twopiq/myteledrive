@@ -127,6 +127,22 @@ public sealed class MetadataStore : IDisposable
         }
     }
 
+    /// <summary>Tombstone qo'yilgan, lekin Telegram'da xabarlari hali o'chirilmagan tugunlar.</summary>
+    public IReadOnlyList<Node> DeletedWithContent()
+    {
+        lock (_gate) return _nodes.Values.Where(n => n.Deleted && n.Current is not null).ToList();
+    }
+
+    /// <summary>Xabarlar o'chirilgandan keyin tombstone'dan kontent havolalarini olib tashlaydi.</summary>
+    public void ClearContent(Guid id)
+    {
+        lock (_gate)
+        {
+            var n = _nodes.GetValueOrDefault(id) ?? throw new FileNotFoundException("Tugun topilmadi.");
+            Update(n with { Current = null });
+        }
+    }
+
     // ---------- ichki ----------
     private Node Require(Guid id) =>
         _nodes.GetValueOrDefault(id) is { Deleted: false } n ? n : throw new FileNotFoundException("Tugun topilmadi.");

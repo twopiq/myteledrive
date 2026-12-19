@@ -346,7 +346,12 @@ public sealed class AppController : ObservableObject
         _syncLoopTask = Task.Run(async () =>
         {
             using var timer = new PeriodicTimer(period);
-            try { while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false)) await SyncTickAsync(ct).ConfigureAwait(false); }
+            try
+            {
+                // yangi qurilmada fayllar 5 daqiqa kutmasdan ko'rinishi uchun: ulangandan keyin darhol bir marta sinxronlaymiz
+                await SyncTickAsync(ct).ConfigureAwait(false);
+                while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false)) await SyncTickAsync(ct).ConfigureAwait(false);
+            }
             catch (OperationCanceledException) { }
         });
     }

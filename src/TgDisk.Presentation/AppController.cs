@@ -203,6 +203,7 @@ public sealed class AppController : ObservableObject
             var opts = new EngineOptions(chunk, (int)(Config.ReadAheadMiB));
             _engine = new DriveEngine(_meta, _gateway, channel, cache, _paths.Staging,
                 Path.Combine(_paths.AccountDir(AccountId), "outbox.txt"), opts);
+            _engine.Log = _log;
             _engine.FolderChannels = Config.FolderChannels;
             _engine.ChannelTitlePrefix = Config.ControlChannelTitle;
             if (master is not null) _engine.Crypto = new EngineCrypto(master, _vault!.Get(KeyEncryptNew) != "0");

@@ -69,6 +69,9 @@ public sealed class DriveEngine : IAsyncDisposable
         public readonly SemaphoreSlim Gate = new(1, 1);
     }
 
+    /// <summary>Ixtiyoriy tashxis logi (masalan, har bir chunk yuklash tezligi).</summary>
+    public Action<string>? Log { get; set; }
+
     public DriveEngine(MetadataStore meta, ITelegramGateway tg, ChannelRef channel, BlockCache cache,
         string stagingDir, string outboxPath, EngineOptions? options = null, FloodPolicy? policy = null)
     {
@@ -457,6 +460,7 @@ public sealed class DriveEngine : IAsyncDisposable
                     span.Offset, span.Length, size, enc ? "" : sha, enc ? 1 : 0, enc ? null : node.Name);
                 string fileName = enc ? $"{Guid.NewGuid():N}.bin"
                     : plan.Count == 1 ? node.Name : $"{node.Name}.part{span.Index + 1:000}";
+                var sw = System.Diagnostics.Stopwatch.StartNew();
                 var up = await _policy.ExecuteAsync(async () =>
                 {
                     Stream sub = new SubStream(path, span.Offset, span.Length);
@@ -472,6 +476,7 @@ public sealed class DriveEngine : IAsyncDisposable
                             new Progress<long>(t => _progress.ReportUploaded(baseDone + (uploadLen <= 0 ? 0 : (long)((double)Math.Min(t, uploadLen) / uploadLen * span.Length)))), ct).ConfigureAwait(false);
                 }, ct).ConfigureAwait(false);
                 var l = up.Location;
+                Log?.Invoke($"Yuklash: bo'lak {span.Index + 1}/{plan.Count}, {span.Length / 1048576.0:F0} MiB, {sw.Elapsed.TotalSeconds:F1} s, {span.Length / 1048576.0 / Math.Max(sw.Elapsed.TotalSeconds, 0.001):F2} MiB/s");
                 uploadedBefore += span.Length; _progress.ReportUploaded(uploadedBefore);
                 chunks.Add(new Chunk(span.Index, span.Offset, span.Length, up.Channel.Id, up.MessageId, l.DocumentId, l.AccessHash, l.FileReference, l.DcId));
                 _channels[up.Channel.Id] = up.Channel;

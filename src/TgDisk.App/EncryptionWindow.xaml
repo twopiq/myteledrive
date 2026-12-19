@@ -13,6 +13,10 @@
             <TextBlock Text="Parolni takrorlang"/>
             <PasswordBox x:Name="Pw2" Padding="4" Margin="0,2,0,6"/>
             <Button Content="Shifrlashni yoqish" Padding="8,5" HorizontalAlignment="Right" Click="OnEnable"/>
+            <Separator Margin="0,12"/>
+            <TextBlock Text="Boshqa qurilmada allaqachon yoqilganmi? Shu parolni kiriting:" TextWrapping="Wrap"/>
+            <PasswordBox x:Name="PwRestore" Padding="4" Margin="0,2,0,6"/>
+            <Button x:Name="BtnRestore" Content="Kalitni kanaldan tiklash" Padding="8,5" HorizontalAlignment="Right" Click="OnRestore"/>
         </StackPanel>
 
         <StackPanel x:Name="ManagePanel" Visibility="Collapsed">

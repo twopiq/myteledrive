@@ -41,6 +41,8 @@ public sealed class IndexSync(MetadataStore meta, ITelegramGateway tg, ChannelRe
     private readonly FloodPolicy _policy = policy ?? new FloodPolicy();
     private readonly Dictionary<string, int> _seen = new();
     private int? _lastPushed;
+    private readonly Dictionary<string, (ChannelMessage Msg, IndexCaption Cap)> _latest = new();
+    private int _scanned; // kanal tarixida ko'rilgan eng katta xabar ID (keyingi skanerlash shundan boshlanadi)
 
     /// <summary>Indeks shifrlanadigan bo'lsa (kalit mavjud) — o'rnatiladi; kalit bundle'i ham yuboriladi.</summary>
     public IIndexProtector? Protector { get; set; }
@@ -107,13 +109,14 @@ public sealed class IndexSync(MetadataStore meta, ITelegramGateway tg, ChannelRe
 
     private async Task<Dictionary<string, (ChannelMessage Msg, IndexCaption Cap)>> LatestIndexMessagesAsync(CancellationToken ct)
     {
-        var map = new Dictionary<string, (ChannelMessage, IndexCaption)>();
-        await foreach (var m in tg.ReadHistoryAsync(channel, 0, ct).ConfigureAwait(false))
+        // birinchi marta — to'liq skan, keyin faqat yangi xabarlar (indeks xabarlari har doim yangi ID bilan qo'yiladi)
+        await foreach (var m in tg.ReadHistoryAsync(channel, _scanned, ct).ConfigureAwait(false))
         {
+            _scanned = Math.Max(_scanned, m.Id);
             if (m.Document is null || IndexCaption.TryParse(m.Caption) is not { } c) continue;
-            if (!map.TryGetValue(c.Dev, out var cur) || cur.Item1.Id < m.Id) map[c.Dev] = (m, c);
+            if (!_latest.TryGetValue(c.Dev, out var cur) || cur.Msg.Id < m.Id) _latest[c.Dev] = (m, c);
         }
-        return map;
+        return new Dictionary<string, (ChannelMessage Msg, IndexCaption Cap)>(_latest);
     }
 
     private async Task<byte[]> DownloadAsync(DocLocation loc, CancellationToken ct)

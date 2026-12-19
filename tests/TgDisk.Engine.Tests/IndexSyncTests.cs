@@ -128,3 +128,32 @@ public class IndexSyncTests : IAsyncDisposable
         return ValueTask.CompletedTask;
     }
 }
+
+public class IndexSyncIncrementalTests
+{
+    [Fact]
+    public async Task SecondPull_ScansOnlyNewMessages_AndPicksUpNewerIndex()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "sync2-" + Guid.NewGuid().ToString("N"));
+        var tg = new FakeTelegramGateway();
+        await tg.BeginLoginAsync("+1", default); await tg.SubmitLoginAsync("12345", default);
+        var ch = await tg.EnsureChannelAsync("TgDisk", default);
+        var pol = new FloodPolicy((_, _) => Task.CompletedTask);
+        using var ma = new MetadataStore(Path.Combine(dir, "a"), Guid.NewGuid());
+        using var mb = new MetadataStore(Path.Combine(dir, "b"), Guid.NewGuid());
+        var sa = new IndexSync(ma, tg, ch, Guid.NewGuid(), pol);
+        var sb = new IndexSync(mb, tg, ch, Guid.NewGuid(), pol);
+        try
+        {
+            ma.Create(Node.RootId, "1", NodeKind.Folder);
+            await sa.PushAsync();
+            Assert.Equal(1, (await sb.PullAsync()).DevicesRead);
+            ma.Create(Node.RootId, "2", NodeKind.Folder);
+            await sa.PushAsync();
+            Assert.Equal(1, (await sb.PullAsync()).DevicesRead);
+            Assert.NotNull(mb.Resolve(@"\2"));
+            Assert.Equal(0, (await sb.PullAsync()).DevicesRead);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+}

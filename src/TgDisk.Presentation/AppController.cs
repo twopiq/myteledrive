@@ -26,6 +26,8 @@ public sealed class AppController : ObservableObject
     private MetadataStore? _meta;
     private DriveEngine? _engine;
     private IndexSync? _sync;
+    private CancellationTokenSource? _syncLoop;
+    private Task? _syncLoopTask;
     private DriveFileSystem? _fs;
     private IVirtualDriveHost? _host;
 
@@ -139,6 +141,7 @@ public sealed class AppController : ObservableObject
             await _host.MountAsync(_fs, new MountOptions(Config.DriveLetter, "TgDisk", (long)Config.TotalSizeGiB << 30), ct).ConfigureAwait(false);
             Message = null;
             State = AppState.Mounted;
+            StartSyncLoop();
         }
         catch (Exception e) when (e is not OperationCanceledException) { Fail(e); }
     }
@@ -246,6 +249,32 @@ public sealed class AppController : ObservableObject
         catch (Exception e) when (e is not OperationCanceledException) { Message = LogRedactor.Redact(e.Message); _log("Sinxronlash xatosi: " + Message); }
     }
 
+    /// <summary>Davriy fon sinxronlash (Config.SyncIntervalSeconds > 0 bo'lsa). Xatolar loopni to'xtatmaydi.</summary>
+    private void StartSyncLoop()
+    {
+        if (Config.SyncIntervalSeconds <= 0 || _syncLoopTask is { IsCompleted: false }) return;
+        _syncLoop = new CancellationTokenSource();
+        var ct = _syncLoop.Token; var period = TimeSpan.FromSeconds(Config.SyncIntervalSeconds);
+        _syncLoopTask = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(period);
+            try { while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false)) await SyncTickAsync(ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+        });
+    }
+
+    /// <summary>Bitta davriy sinxronlash qadami: kutayotgan yuklashlar + indeks almashish. Xatolar log'ga yoziladi.</summary>
+    public async Task SyncTickAsync(CancellationToken ct = default)
+    {
+        if (State != AppState.Mounted || _engine is null) return;
+        try
+        {
+            await _engine.RunOutboxAsync(ct).ConfigureAwait(false);
+            await SyncIndexAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { _log("Davriy sinxronlash xatosi: " + LogRedactor.Redact(e.Message)); }
+    }
+
     /// <summary>Indeksni boshqa qurilmalar bilan sinxronlaydi: avval ularnikini oladi, keyin o'zinikini kanalga qo'yadi.</summary>
     public async Task<PullResult> SyncIndexAsync(CancellationToken ct = default)
     {
@@ -278,6 +307,7 @@ public sealed class AppController : ObservableObject
         State = AppState.Stopping;
         try
         {
+            if (_syncLoop is not null) { _syncLoop.Cancel(); try { await (_syncLoopTask ?? Task.CompletedTask).ConfigureAwait(false); } catch (OperationCanceledException) { } }
             if (_host is not null) await _host.UnmountAsync(CancellationToken.None).ConfigureAwait(false); // ichida FlushAll
             if (_engine is not null)
             {

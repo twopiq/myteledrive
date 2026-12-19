@@ -47,6 +47,18 @@ public partial class EncryptionWindow : Window
         catch (Exception ex) { Say(ex.Message, true); }
     }
 
+    private async void OnRestore(object sender, RoutedEventArgs e)
+    {
+        BtnRestore.IsEnabled = false;
+        try
+        {
+            if (await _c.RestoreKeyFromChannelAsync(PwRestore.Password)) { PwRestore.Clear(); Refresh(); Say("Kalit tiklandi. Sinxronlash bosilsa, fayllar ko'rinadi."); }
+            else Say("Parol noto'g'ri yoki kanalda kalit topilmadi.", true);
+        }
+        catch (Exception ex) { Say(ex.Message, true); }
+        finally { BtnRestore.IsEnabled = true; }
+    }
+
     private void OnToggleNew(object sender, RoutedEventArgs e) => _c.SetEncryptNewFiles(ChkNew.IsChecked == true);
 
     private void OnChangePassword(object sender, RoutedEventArgs e)

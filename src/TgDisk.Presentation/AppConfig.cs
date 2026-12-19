@@ -17,6 +17,8 @@ public sealed record AppConfig
     public bool AutoStart { get; init; }
     public string ControlChannelTitle { get; init; } = "TgDisk";
     public int TotalSizeGiB { get; init; } = 1024;
+    /// <summary>Indeksni boshqa qurilmalar bilan avtomatik sinxronlash oralig'i (soniya); 0 — o'chiq.</summary>
+    public int SyncIntervalSeconds { get; init; } = 300;
 
     private static readonly Regex Drive = new(@"^[A-Za-z]:$", RegexOptions.Compiled);
 
@@ -29,6 +31,7 @@ public sealed record AppConfig
         ReadAheadMiB = Math.Clamp(ReadAheadMiB, 0, 64),
         FlushDelaySeconds = Math.Clamp(FlushDelaySeconds, 0, 3600),
         TotalSizeGiB = Math.Clamp(TotalSizeGiB, 1, 1 << 20),
+        SyncIntervalSeconds = SyncIntervalSeconds <= 0 ? 0 : Math.Clamp(SyncIntervalSeconds, 15, 86400),
         ControlChannelTitle = string.IsNullOrWhiteSpace(ControlChannelTitle) ? "TgDisk" : ControlChannelTitle.Trim(),
         Language = Language is "uz" or "en" or "ru" ? Language : "uz",
         DeviceId = DeviceId == Guid.Empty ? Guid.NewGuid() : DeviceId,

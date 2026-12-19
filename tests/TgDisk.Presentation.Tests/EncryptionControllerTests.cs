@@ -129,3 +129,36 @@ public class SyncControllerTests
         Assert.Equal(rk, c.ShowRecoveryKey("parol"));
     }
 }
+
+public class PeriodicSyncTests
+{
+    [Fact]
+    public void Config_SyncInterval_Normalizes()
+    {
+        Assert.Equal(300, new AppConfig().Normalize().SyncIntervalSeconds);
+        Assert.Equal(0, (new AppConfig { SyncIntervalSeconds = -5 }).Normalize().SyncIntervalSeconds);
+        Assert.Equal(15, (new AppConfig { SyncIntervalSeconds = 2 }).Normalize().SyncIntervalSeconds);
+    }
+
+    [Fact]
+    public async Task Tick_PushesIndex_AndSwallowsErrors_AndStopCancelsLoop()
+    {
+        using var sb = new Sandbox();
+        sb.Config = sb.Config with { SyncIntervalSeconds = 15 };
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        var c = sb.Controller();
+        await c.InitializeAsync();
+        Assert.Equal(AppState.Mounted, c.State);
+        await c.SyncTickAsync();
+        var ch = await sb.Env.Tg.EnsureChannelAsync(sb.Config.ControlChannelTitle, default);
+        Assert.NotNull(sb.Env.Tg.PinnedMessage(ch));
+
+        sb.Env.Tg.TransientNext = 100; // tarmoq xatosi — tick tashqariga chiqarmasligi kerak
+        await c.SyncTickAsync();
+        Assert.Contains(sb.Log, l => l.Contains("Davriy sinxronlash xatosi"));
+        sb.Env.Tg.TransientNext = 0;
+
+        await c.StopAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(AppState.Stopped, c.State);
+    }
+}

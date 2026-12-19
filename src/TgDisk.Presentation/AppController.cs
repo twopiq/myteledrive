@@ -33,9 +33,48 @@ public sealed class AppController : ObservableObject
     private DriveFileSystem? _fs;
     private IVirtualDriveHost? _host;
 
-    public AppController(PortablePaths paths, AppConfig config, IAppEnvironment env, IDriveHostFactory hosts, Action<string>? log = null)
+    private readonly TgDisk.Updates.IUpdateService? _updates;
+    private readonly string _currentVersion;
+
+    public AppController(PortablePaths paths, AppConfig config, IAppEnvironment env, IDriveHostFactory hosts, Action<string>? log = null,
+        TgDisk.Updates.IUpdateService? updates = null, string currentVersion = "0.0.0")
     {
         _paths = paths; Config = config; _env = env; _hosts = hosts; _log = log ?? (_ => { });
+        _updates = updates; _currentVersion = currentVersion;
+    }
+
+    private TgDisk.Updates.ReleaseInfo? _availableUpdate;
+    /// <summary>Topilgan yangi versiya (yo'q bo'lsa null).</summary>
+    public TgDisk.Updates.ReleaseInfo? AvailableUpdate { get => _availableUpdate; private set => SetProperty(ref _availableUpdate, value); }
+    private string? _updateStatus;
+    public string? UpdateStatus { get => _updateStatus; private set => SetProperty(ref _updateStatus, value); }
+
+    /// <summary>Yangilanishni tekshiradi (CheckUpdates o'chiq yoki servis yo'q bo'lsa hech narsa qilmaydi). Xato bo'lsa jim: faqat log.</summary>
+    public async Task CheckForUpdateAsync(CancellationToken ct = default)
+    {
+        if (!Config.CheckUpdates || _updates is null) return;
+        try { AvailableUpdate = await _updates.CheckAsync(_currentVersion, ct).ConfigureAwait(false); }
+        catch (Exception e) when (e is TgDisk.Updates.UpdateException or HttpRequestException or TaskCanceledException or IOException)
+        { _log("Yangilanishni tekshirib bo'lmadi: " + e.Message); }
+    }
+
+    /// <summary>Topilgan yangilanishni yuklaydi va SHA-256 ni tekshiradi (almashtirmaydi). Qaytadi: ochilgan papka yoki null.</summary>
+    public async Task<string?> DownloadUpdateAsync(IProgress<double>? progress = null, CancellationToken ct = default)
+    {
+        if (_updates is null || AvailableUpdate is not { } rel) return null;
+        try
+        {
+            UpdateStatus = Strings.UpdateDownloading(rel.Version.ToString());
+            var dir = await _updates.DownloadAsync(rel, Path.Combine(_paths.Root, "updates"), progress, ct).ConfigureAwait(false);
+            UpdateStatus = Strings.UpdateDownloaded(rel.Version.ToString(), dir);
+            return dir;
+        }
+        catch (Exception e) when (e is TgDisk.Updates.UpdateException or HttpRequestException or TaskCanceledException or IOException)
+        {
+            _log("Yangilanishni yuklab bo'lmadi: " + e.Message);
+            UpdateStatus = Strings.UpdateFailed(e.Message);
+            return null;
+        }
     }
 
     public AppConfig Config { get; private set; }

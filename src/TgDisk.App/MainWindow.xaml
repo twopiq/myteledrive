@@ -20,6 +20,7 @@
             <Button x:Name="BtnWinFspMsi" Content="{x:Static p:Strings.WinFspMsi}" Click="OnWinFspMsi" Visibility="Collapsed"/>
             <Button x:Name="BtnRetry" Content="{x:Static p:Strings.Retry}" Click="OnRetry" Visibility="Collapsed"/>
             <Button x:Name="BtnLogin" Content="{x:Static p:Strings.Login}" Click="OnLogin" Visibility="Collapsed"/>
+            <Button x:Name="BtnUpdate" Click="OnUpdate" Visibility="Collapsed" FontWeight="SemiBold"/>
             <Button x:Name="BtnDrive" Content="{x:Static p:Strings.TrayOpenDrive}" Click="OnOpenDrive"/>
             <Button x:Name="BtnSync" Content="{x:Static p:Strings.TraySync}" Click="OnSync"/>
             <Button x:Name="BtnFm" Content="{x:Static p:Strings.FmOpen}" Click="OnFileManager" Visibility="Collapsed"/>

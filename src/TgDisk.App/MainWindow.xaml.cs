@@ -49,6 +49,12 @@ public partial class MainWindow : Window
         BtnDrive.IsEnabled &= _c.HasDrive;
         BtnFm.Visibility = s == AppState.Mounted ? Visibility.Visible : Visibility.Collapsed;
         BtnManagerOnly.Visibility = s == AppState.NeedsWinFsp ? Visibility.Visible : Visibility.Collapsed;
+        if (_c.AvailableUpdate is { } up)
+        {
+            BtnUpdate.Visibility = Visibility.Visible; BtnUpdate.Content = Strings.UpdateButton(up.Version.ToString());
+            Info.Text += (Info.Text.Length > 0 ? "\n" : "") + (_c.UpdateStatus ?? Strings.UpdateAvailable(up.Version.ToString()));
+        }
+        else BtnUpdate.Visibility = Visibility.Collapsed;
     }
 
     private void OnWinFspPage(object s, RoutedEventArgs e) =>
@@ -74,6 +80,18 @@ public partial class MainWindow : Window
     public void OpenDrive() => Process.Start(new ProcessStartInfo("explorer.exe", _c.DrivePath) { UseShellExecute = true });
     private void OnOpenDrive(object s, RoutedEventArgs e) => OpenDrive();
     private void OnQuit(object s, RoutedEventArgs e) => _quit();
+
+    private async void OnUpdate(object s, RoutedEventArgs e)
+    {
+        if (_c.AvailableUpdate is not { } up) return;
+        if (MessageBox.Show(this, Strings.UpdateConfirm(up.Version.ToString(), up.PageUrl), "TgDisk", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        BtnUpdate.IsEnabled = false;
+        try
+        {
+            if (await _c.DownloadUpdateAsync() is { } dir) Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
+        }
+        finally { BtnUpdate.IsEnabled = true; Update(); }
+    }
 
     private static readonly (string Code, string Name)[] Languages = [("uz", "O'zbekcha"), ("en", "English"), ("ru", "Русский")];
     private bool _reallyClose;

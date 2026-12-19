@@ -1,10 +1,10 @@
 # Yangilanish rejasi (hali ishlab chiqilmagan)
 
-Holat: **rejalashtirilgan**, kod yo'q. Hozir yangilash qo'lda: yangi zip'ni eski `TgDisk.exe` ustiga qo'yish (`TgDisk-data\` saqlanadi).
+Holat: **19-bosqich bajarilgan** (tekshirish + tekshiruvli yuklash), 20–21 rejada. Almashtirish hozircha qo'lda: yangi zip'ni eski `TgDisk.exe` ustiga qo'yish (`TgDisk-data\` saqlanadi).
 
 ## Bosqichlar
 
-### 19 — Tekshirish va tekshiruvli yuklash (almashtirishsiz)
+### 19 — ✅ Tekshirish va tekshiruvli yuklash (almashtirishsiz)
 - `TgDisk.Updates` (platformadan mustaqil): GitHub Releases API (`/releases/latest`) → versiya, zip va `SHA256SUMS.txt` manzillari.
 - Versiyalarni solishtirish (SemVer, `-UNSIGNED`/pre-release qoidalari), tekshiruv oralig'i (standart 24 soat), `AppConfig.CheckUpdates` (standart yoqiq, o'chirish mumkin).
 - Foydalanuvchi tasdig'i bilan zip yuklash → SHA-256 ni `SHA256SUMS.txt` bilan solishtirish → `TgDisk-data`dan tashqari `updates\<versiya>\` ga ochish.
@@ -26,3 +26,9 @@ Holat: **rejalashtirilgan**, kod yo'q. Hozir yangilash qo'lda: yangi zip'ni eski
 - Hash faqat bir manbadan kelsa to'liq himoya emas — haqiqiy himoya imzo. Shuning uchun 19–20 da har doim foydalanuvchi tasdig'i.
 - Yuklash faqat HTTPS, faqat repo egasining release'laridan.
 - Tekshiruv natijasi hech qachon avtomatik kod bajarmaydi.
+
+## 19-bosqich: amalda
+- Yuklangan zip `TgDisk-data\updates\<versiya>\TgDisk\` ga ochiladi; Explorer shu papkani ochadi. `TgDisk.exe` ni dasturni yopib, qo'lda almashtiring.
+- Release'da `TgDisk-<ver>-win-x64[-UNSIGNED].zip` va `SHA256SUMS.txt` bo'lishi shart (`build/publish.ps1` + `release.yml` shuni yaratadi), aks holda yangilanish e'lon qilinmaydi. Draft va pre-release hisobga olinmaydi.
+- Tekshiruv faqat `https://api.github.com/repos/<UpdateRepo>/releases/latest` ga oddiy GET (User-Agent: `TgDisk`). Repo **public** bo'lishi kerak (private repoda 404). O'chirish: `config.json` da `"CheckUpdates": false`.
+- Haqiqiy GitHub release bilan hali sinalmagan: birinchi `v0.0.1-test` tegi bilan sinab ko'ring.

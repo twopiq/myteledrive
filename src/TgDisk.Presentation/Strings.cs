@@ -27,6 +27,14 @@ public static class Strings
 
     private static string T(string uz, string en, string ru) => Language switch { "en" => en, "ru" => ru, _ => uz };
 
+    public static string UpdateAvailable(string v) => T($"Yangi versiya: {v}", $"New version: {v}", $"Новая версия: {v}");
+    public static string UpdateButton(string v) => T($"Yangilash ({v})", $"Update ({v})", $"Обновить ({v})");
+    public static string UpdateConfirm(string v, string url) => T($"TgDisk {v} versiyasini yuklab olib, SHA-256 ni tekshiraymi?\n\nIzohlar: {url}\n\nYuklangan fayl avtomatik o'rnatilmaydi — papka ochiladi va TgDisk.exe ni o'zingiz almashtirasiz (ma'lumotlar TgDisk-data'da saqlanadi).",
+        $"Download TgDisk {v} and verify its SHA-256?\n\nRelease notes: {url}\n\nIt will not be installed automatically — the folder opens and you replace TgDisk.exe yourself (your data stays in TgDisk-data).",
+        $"Скачать TgDisk {v} и проверить SHA-256?\n\nОписание: {url}\n\nАвтоматической установки нет — откроется папка, TgDisk.exe нужно заменить вручную (данные остаются в TgDisk-data).");
+    public static string UpdateDownloading(string v) => T($"{v} yuklanmoqda…", $"Downloading {v}…", $"Загрузка {v}…");
+    public static string UpdateDownloaded(string v, string dir) => T($"{v} yuklandi va hash tekshirildi: {dir}", $"{v} downloaded and verified: {dir}", $"{v} скачана и проверена: {dir}");
+    public static string UpdateFailed(string why) => T($"Yangilanish xatosi: {why}", $"Update failed: {why}", $"Ошибка обновления: {why}");
     public static string LanguageLabel => T("Til", "Language", "Язык");
     public static string Accept => T("Qabul qilaman", "I accept", "Принимаю");
     public static string Next => T("Keyingi", "Next", "Далее");

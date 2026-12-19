@@ -25,6 +25,9 @@ public sealed record AppConfig
     public string MountMode { get; init; } = "auto";
     /// <summary>Faqat MountMode="cloud" (Windows Cloud Files / Files On-Demand) uchun sinxron papka (NTFS). Bo'sh — %USERPROFILE%\TgDisk.</summary>
     public string? CloudRoot { get; init; }
+    /// <summary>Yangi versiyani GitHub Releases'dan tekshirish (faqat oddiy GET, shaxsiy ma'lumot yuborilmaydi).</summary>
+    public bool CheckUpdates { get; init; } = true;
+    public string UpdateRepo { get; init; } = "twopiq/myteledrive";
 
     private static readonly Regex Drive = new(@"^[A-Za-z]:$", RegexOptions.Compiled);
 

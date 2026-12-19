@@ -48,12 +48,20 @@ public partial class App : Application
         log($"TgDisk ishga tushdi. Ma'lumotlar: {paths.Root}{(paths.UsingFallback ? " (zaxira joy)" : "")}");
 
         var env = new RealEnvironment(paths, log);
-        _controller = new AppController(paths, config, env, new WinFspHostFactory(), log);
+        var version = typeof(App).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion?.Split('+')[0] ?? "0.0.0";
+        var updates = new TgDisk.Updates.GitHubUpdateService(TgDisk.Updates.GitHubUpdateService.CreateClient(), config.UpdateRepo);
+        _controller = new AppController(paths, config, env, new WinFspHostFactory(), log, updates, version);
         _tray = new TrayIcon(() => _controller.State, () => _controller.PendingUploads);
         _tray.ActionInvoked += OnTray;
         _main = new MainWindow(_controller, StartWizard, Quit);
         _controller.LanguageChanged += _ => Dispatcher.BeginInvoke(OnLanguageChanged);
         _controller.StateChanged += st => Dispatcher.BeginInvoke(() => OnState(st, env));
+
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromHours(24) };
+        timer.Tick += async (_, _) => await _controller.CheckForUpdateAsync();
+        timer.Start();
+        _ = _controller.CheckForUpdateAsync(); // fon: xato bo'lsa jim
 
         await _controller.InitializeAsync();
         OnState(_controller.State, env); // boshlang'ich holat allaqachon o'zgargan bo'lishi mumkin

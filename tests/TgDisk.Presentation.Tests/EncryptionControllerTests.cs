@@ -281,3 +281,53 @@ public class LanguageSwitchTests
         finally { Strings.Language = before; }
     }
 }
+
+public class UpdateControllerTests
+{
+    private sealed class FakeUpdates : TgDisk.Updates.IUpdateService
+    {
+        public TgDisk.Updates.ReleaseInfo? Release; public Exception? Fail; public string? SeenVersion;
+        public Task<TgDisk.Updates.ReleaseInfo?> CheckAsync(string v, CancellationToken ct = default)
+        { SeenVersion = v; if (Fail is not null) throw Fail; return Task.FromResult(Release); }
+        public Task<string> DownloadAsync(TgDisk.Updates.ReleaseInfo r, string dest, IProgress<double>? p = null, CancellationToken ct = default)
+        { if (Fail is not null) throw Fail; return Task.FromResult(Path.Combine(dest, r.Version.ToString(), "TgDisk")); }
+    }
+
+    private static TgDisk.Updates.ReleaseInfo Rel() => new(new TgDisk.Updates.SemVer(2, 0, 0, ""), "v2.0.0", "https://github.com/o/r/releases/tag/v2.0.0", "z.zip", "https://github.com/z", "https://github.com/s");
+
+    [Fact]
+    public async Task Check_sets_available_and_passes_current_version()
+    {
+        using var sb = new Sandbox(); var u = new FakeUpdates { Release = Rel() };
+        var c = new AppController(sb.Paths, sb.Config, sb.Env, sb.Hosts, sb.Log.Add, u, "1.0.0");
+        await c.CheckForUpdateAsync();
+        Assert.Equal("1.0.0", u.SeenVersion); Assert.Equal("2.0.0", c.AvailableUpdate!.Version.ToString());
+    }
+
+    [Fact]
+    public async Task Check_disabled_or_failing_is_silent()
+    {
+        using var sb = new Sandbox(); var u = new FakeUpdates { Release = Rel() };
+        var off = new AppController(sb.Paths, sb.Config with { CheckUpdates = false }, sb.Env, sb.Hosts, sb.Log.Add, u, "1.0.0");
+        await off.CheckForUpdateAsync(); Assert.Null(u.SeenVersion); Assert.Null(off.AvailableUpdate);
+        u.Fail = new TgDisk.Updates.UpdateException("tarmoq");
+        var on = new AppController(sb.Paths, sb.Config, sb.Env, sb.Hosts, sb.Log.Add, u, "1.0.0");
+        await on.CheckForUpdateAsync(); Assert.Null(on.AvailableUpdate); Assert.Contains(sb.Log, l => l.Contains("tarmoq"));
+    }
+
+    [Fact]
+    public async Task Download_reports_status_and_failure()
+    {
+        using var sb = new Sandbox(); var u = new FakeUpdates { Release = Rel() };
+        var c = new AppController(sb.Paths, sb.Config, sb.Env, sb.Hosts, sb.Log.Add, u, "1.0.0");
+        Assert.Null(await c.DownloadUpdateAsync()); // hali topilmagan
+        await c.CheckForUpdateAsync();
+        var dir = await c.DownloadUpdateAsync();
+        Assert.EndsWith("TgDisk", dir); Assert.Contains("2.0.0", c.UpdateStatus);
+        u.Fail = new TgDisk.Updates.UpdateException("SHA-256 mos kelmadi");
+        Assert.Null(await c.DownloadUpdateAsync()); Assert.Contains("SHA-256", c.UpdateStatus);
+    }
+
+    [Fact]
+    public void Defaults_are_safe() { var c = new AppConfig(); Assert.True(c.CheckUpdates); Assert.Equal("twopiq/myteledrive", c.UpdateRepo); }
+}

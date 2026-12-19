@@ -201,7 +201,7 @@ public sealed class AppController : ObservableObject
                 protector: master is null ? null : new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master)));
             var cache = new BlockCache(_paths.BlockCache, (long)Config.CacheMaxGiB << 30);
             long chunk = ChunkPlanner.NormalizeChunkSize((long)Config.ChunkSizeMiB * ChunkPlanner.MiB, _gateway.IsPremium);
-            var opts = new EngineOptions(chunk, (int)(Config.ReadAheadMiB), EvictCacheAfterFullRead: Config.EvictCacheAfterRead);
+            var opts = new EngineOptions(chunk, (int)(Config.ReadAheadMiB), EvictCacheAfterFullRead: Config.EvictCacheEarly);
             _engine = new DriveEngine(_meta, _gateway, channel, cache, _paths.Staging,
                 Path.Combine(_paths.AccountDir(AccountId), "outbox.txt"), opts);
             _engine.Log = _log;
@@ -501,7 +501,12 @@ public sealed class AppController : ObservableObject
             if (_engine is not null)
             {
                 if (_engine.PendingUploads > 0) Message = Strings.PendingUploadsLeft(_engine.PendingUploads);
-                if (graceful.IsCompleted) await _engine.DisposeAsync().ConfigureAwait(false);
+                if (graceful.IsCompleted)
+                {
+                    try { _engine.ClearCaches(); _log("Chiqish: kesh tozalandi (yuklanmagan fayllar saqlandi)."); }
+                    catch (Exception e) { _log("Keshni tozalab bo'lmadi: " + e.Message); }
+                    await _engine.DisposeAsync().ConfigureAwait(false);
+                }
             }
             _fs?.Dispose(); _meta?.Dispose();
             if (_gateway is not null) await _gateway.DisposeAsync().ConfigureAwait(false);

@@ -68,6 +68,20 @@ public sealed class BlockCache
         }
     }
 
+    /// <summary>Butun keshni tozalaydi (dastur yopilganda): barcha bloklar diskdan o'chadi.</summary>
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _map.Clear(); _lru.Clear(); _bytes = 0;
+            try
+            {
+                foreach (var d in Directory.EnumerateDirectories(_dir)) { try { Directory.Delete(d, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+            }
+            catch (IOException) { }
+        }
+    }
+
     /// <summary>Bitta hujjatning barcha keshlangan bloklarini o'chiradi (fayl to'liq o'qilgach joy bo'shatish uchun).</summary>
     public void RemoveDocument(long docId)
     {
@@ -77,8 +91,6 @@ public sealed class BlockCache
             try { var d = Path.Combine(_dir, docId.ToString()); if (Directory.Exists(d) && !Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d); } catch (IOException) { }
         }
     }
-
-    public void Clear() { lock (_gate) foreach (var n in _map.Values.ToList()) Remove(n); }
 
     private void Evict(long incoming)
     {

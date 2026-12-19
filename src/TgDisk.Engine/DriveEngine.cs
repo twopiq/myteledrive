@@ -514,6 +514,27 @@ public sealed class DriveEngine : IAsyncDisposable
         await RunOutboxAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Yopilishda: o'qish keshi to'liq tozalanadi; yuklanib bo'lgan/kutilmayotgan staging fayllari o'chadi.
+    /// Hali yuklanmagan (outbox'dagi) fayllar SAQLANADI — keyingi ishga tushirishda yuklanadi.
+    /// </summary>
+    public void ClearCaches()
+    {
+        _cache.Clear();
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(_stagingDir, "*.tmp"))
+            {
+                if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(f), "N", out var id)) continue;
+                if (_outbox.Pending.Contains(id)) continue;
+                if (_staging.TryGetValue(id, out var st) && st.Dirty && !st.Closed) continue;
+                if (_staging.TryRemove(id, out var gone)) { try { gone.Fs.Dispose(); } catch (IOException) { } }
+                try { File.Delete(f); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+        }
+        catch (IOException) { }
+    }
+
     public int PendingUploads => _outbox.Pending.Count;
 
     /// <summary>Joriy yuklash: foiz, tezlik, qolgan vaqt (yuklash bo'lmasa null).</summary>

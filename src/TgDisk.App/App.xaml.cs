@@ -55,6 +55,7 @@ public partial class App : Application
         _tray = new TrayIcon(() => _controller.State, () => _controller.PendingUploads,
             () => _controller.UploadProgress is { } p ? UploadProgressText.Short(p) : null);
         _tray.ActionInvoked += OnTray;
+        SessionEnding += OnSessionEnding;
         _main = new MainWindow(_controller, StartWizard, Quit);
         _controller.LanguageChanged += _ => Dispatcher.BeginInvoke(OnLanguageChanged);
         _controller.StateChanged += st => Dispatcher.BeginInvoke(() => OnState(st, env));
@@ -149,6 +150,40 @@ public partial class App : Application
     }
 
     private void ShowMain() { if (_main is null) return; _main.Update(); _main.Show(); _main.WindowState = WindowState.Normal; _main.Activate(); }
+
+    /// <summary>
+    /// Windows o'chirilayotganda/hisobdan chiqilayotganda: yuklanmagan fayllar va indeks sinxronlanadi, kesh tozalanadi, keyin dastur yopiladi.
+    /// Windows'ga "yopilish bloklanmoqda" sababi aytiladi (shunda u bir necha soniya kutadi).
+    /// </summary>
+    private void OnSessionEnding(object sender, SessionEndingCancelEventArgs e)
+    {
+        if (_quitting || _controller is null) return;
+        _quitting = true;
+        IntPtr hwnd = IntPtr.Zero;
+        try
+        {
+            hwnd = new System.Windows.Interop.WindowInteropHelper(_main ?? new Window { ShowInTaskbar = false, Width = 0, Height = 0 }).EnsureHandle();
+            ShutdownBlockReasonCreate(hwnd, "TgDisk: fayllar sinxronlanmoqda va kesh tozalanmoqda…");
+        }
+        catch { /* ixtiyoriy */ }
+        try
+        {
+            _log?.Write("Windows yopilmoqda: yakuniy sinxronlash va kesh tozalash.");
+            var stop = Task.Run(() => _controller.StopAsync());
+            if (!stop.Wait(TimeSpan.FromSeconds(25))) _log?.Write("Windows yopilishi: 25 soniyada tugamadi.");
+        }
+        catch (Exception ex) { _log?.Write("Windows yopilishida xato: " + ex.Message); }
+        finally
+        {
+            try { if (hwnd != IntPtr.Zero) ShutdownBlockReasonDestroy(hwnd); } catch { }
+            _tray?.Dispose();
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern bool ShutdownBlockReasonCreate(IntPtr hwnd, string reason);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ShutdownBlockReasonDestroy(IntPtr hwnd);
 
     private async void Quit()
     {

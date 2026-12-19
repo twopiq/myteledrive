@@ -109,6 +109,21 @@ public class EncryptionEngineTests
     }
 
     [Fact]
+    public async Task ClearCaches_RemovesReadCache_ButKeepsPendingUploads()
+    {
+        await using var e = await Env.CreateAsync(chunk: 2 * MiB);
+        var data = new byte[MiB];
+        Random.Shared.NextBytes(data);
+        var n = await e.PutAsync(@"\c.bin", data);
+        await e.ReadAllAsync(n.Id, data.Length / 2);
+        var cacheDir = Path.Combine(e.Dir, "cache");
+        Assert.NotEmpty(Directory.EnumerateFiles(cacheDir, "*", SearchOption.AllDirectories));
+        e.Engine.ClearCaches();
+        Assert.Empty(Directory.EnumerateFiles(cacheDir, "*", SearchOption.AllDirectories));
+        Assert.Equal(data.Length, (await e.ReadAllAsync(n.Id, data.Length)).Length); // kesh o'chgach ham o'qiladi (Telegram'dan)
+    }
+
+    [Fact]
     public async Task NoKey_ReadingEncryptedFile_Throws()
     {
         await using var e = await Env.CreateAsync(chunk: 2 * MiB);

@@ -17,8 +17,8 @@ public sealed record AppConfig
         ["~$*", "*.tmp", ".~lock.*", "*.crdownload", "*.swp", "Thumbs.db", "desktop.ini", ".DS_Store"];
     /// <summary>Kanalga forward qilingan/qo'lda tashlangan fayllar diskda "Telegram" papkasida ko'rinsin.</summary>
     public bool ImportChannelFiles { get; init; } = true;
-    /// <summary>Fayl to'liq o'qib bo'lingach (nusxalash tugagach) uning kesh bloklari o'chirilsin.</summary>
-    public bool EvictCacheAfterRead { get; init; } = true;
+    /// <summary>Fayl to'liq o'qib bo'lingach kesh bloklari DARHOL o'chirilsin (standart: yo'q — kesh dastur yopilganda tozalanadi).</summary>
+    public bool EvictCacheEarly { get; init; } = false;
     /// <summary>Telegram kanalida qo'lda o'chirilgan fayl diskdan ham olib tashlansin (sinxronlashda tekshiriladi).</summary>
     public bool RemoveDeletedFromTelegram { get; init; } = true;
     public int CacheMaxGiB { get; init; } = 2;

@@ -27,6 +27,7 @@ public static class Strings
 
     private static string T(string uz, string en, string ru) => Language switch { "en" => en, "ru" => ru, _ => uz };
 
+    public static string LanguageLabel => T("Til", "Language", "Язык");
     public static string Accept => T("Qabul qilaman", "I accept", "Принимаю");
     public static string Next => T("Keyingi", "Next", "Далее");
     public static string SendCode => T("Kod yuborish", "Send code", "Отправить код");

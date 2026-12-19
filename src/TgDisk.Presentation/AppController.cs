@@ -38,7 +38,22 @@ public sealed class AppController : ObservableObject
         _paths = paths; Config = config; _env = env; _hosts = hosts; _log = log ?? (_ => { });
     }
 
-    public AppConfig Config { get; }
+    public AppConfig Config { get; private set; }
+
+    /// <summary>Til ishlayotganda almashtirildi (UI oynalarni qayta yaratishi kerak).</summary>
+    public event Action<string>? LanguageChanged;
+
+    /// <summary>Tilni darhol qo'llaydi (Strings.Language), sozlamaga saqlaydi va <see cref="LanguageChanged"/> ni chaqiradi. Noma'lum til "uz" ga tushadi.</summary>
+    public void SetLanguage(string lang)
+    {
+        lang = Strings.Normalize(lang);
+        if (lang == Config.Language && Strings.Language == lang) return;
+        Config = Config with { Language = lang };
+        Strings.Language = lang;
+        try { AppConfigStore.Save(_paths.Config, Config); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _log("Sozlamani saqlab bo'lmadi: " + e.Message); }
+        LanguageChanged?.Invoke(lang);
+    }
     public PortablePaths PathsForUi => _paths;
 
     private AppState _state = AppState.Starting;

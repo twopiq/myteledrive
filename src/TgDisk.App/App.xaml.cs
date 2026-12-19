@@ -52,10 +52,21 @@ public partial class App : Application
         _tray = new TrayIcon(() => _controller.State, () => _controller.PendingUploads);
         _tray.ActionInvoked += OnTray;
         _main = new MainWindow(_controller, StartWizard, Quit);
+        _controller.LanguageChanged += _ => Dispatcher.BeginInvoke(OnLanguageChanged);
         _controller.StateChanged += st => Dispatcher.BeginInvoke(() => OnState(st, env));
 
         await _controller.InitializeAsync();
         OnState(_controller.State, env); // boshlang'ich holat allaqachon o'zgargan bo'lishi mumkin
+    }
+
+    private void OnLanguageChanged()
+    {
+        var wasVisible = _main?.IsVisible ?? false;
+        _main?.CloseForReal();
+        _main = new MainWindow(_controller!, StartWizard, Quit);
+        if (wasVisible) ShowMain(); else _main.Update();
+        if (_wizard is not null) { _wizard.Close(); _wizard = null; StartWizard(); } // wizard matnlari ham yangilansin
+        _tray?.Refresh();
     }
 
     private PortablePaths? ResolvePaths()

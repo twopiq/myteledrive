@@ -22,7 +22,8 @@ Telegram'ni Windows diskiga aylantiruvchi portable C#/.NET 10 dastur (reja: Tele
 | 14 | ✅ | Ichki fayl menejeri (`FileManagerViewModel` + `FileManagerWindow`): ko'rish, yuklash/yuklab olish (papkalar rekursiv, drag&drop), yangi papka, nom o'zgartirish, o'chirish, filtr; disksiz rejim `MountMode=manager` / "Faqat fayl menejeri" tugmasi. WPF oynasi Windows'da sinalmagan |
 | 15 | ✅ | Kod imzosi: build/publish.ps1, build/sign.ps1, CI va release workflow, docs/SIGNING.md (haqiqiy imzo hali bajarilmagan, skriptlar Windows'da sinalmagan) |
 | 16 | ✅ | Cloud Files API rejimi (`MountMode="cloud"`, `CloudRoot`): placeholder + hydration + mahalliy o'zgarishlarni yuklash. Faqat kompilyatsiya va yadro testlari — Windows'da sinalmagan |
-| 17+ | ⏳ | Tilni ishlayotganda almashtirish |
+| 17 | ✅ | Tilni ishlayotganda almashtirish: bosh oynada til tanlagich, `AppController.SetLanguage`, oynalar qayta yaratiladi (UI Windows'da sinalmagan) |
+| 18+ | ⏳ | Yakuniy tekshiruv |
 
 ## Ishlatish
 

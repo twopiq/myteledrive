@@ -251,3 +251,33 @@ public class FallbackModeTests
         Assert.Equal("webdav", new AppConfig { MountMode = "webdav" }.Normalize().MountMode);
     }
 }
+
+/// <summary>Global Strings.Language ni o'zgartiradi — boshqa testlar bilan parallel ishlamasligi kerak.</summary>
+[CollectionDefinition("global-language", DisableParallelization = true)]
+public class GlobalLanguageCollection;
+
+[Collection("global-language")]
+public class LanguageSwitchTests
+{
+    [Fact]
+    public void SetLanguage_AppliesPersistsAndNotifies()
+    {
+        using var sb = new Sandbox();
+        var c = sb.Controller();
+        var seen = new List<string>();
+        c.LanguageChanged += seen.Add;
+        var before = Strings.Language;
+        try
+        {
+            c.SetLanguage("ru");
+            Assert.Equal("ru", Strings.Language);
+            Assert.Equal("ru", c.Config.Language);
+            Assert.Equal("ru", AppConfigStore.LoadOrCreate(sb.Paths.Config).Language);
+            c.SetLanguage("ru"); // o'zgarmadi — hodisa yo'q
+            c.SetLanguage("xx"); // noma'lum -> uz
+            Assert.Equal(["ru", "uz"], seen);
+            Assert.Equal("uz", Strings.Language);
+        }
+        finally { Strings.Language = before; }
+    }
+}

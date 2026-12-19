@@ -20,7 +20,9 @@ public partial class MainWindow : Window
         controller.StateChanged += _ => Dispatcher.BeginInvoke(Update);
         controller.PropertyChanged += (_, _) => Dispatcher.BeginInvoke(Update);
         // Oyna yopilganda disk uzilmaydi — tray'ga yashiriladi
-        Closing += (_, e) => { e.Cancel = true; Hide(); };
+        Closing += (_, e) => { if (_reallyClose) return; e.Cancel = true; Hide(); };
+        foreach (var (code, name) in Languages) LangBox.Items.Add(new System.Windows.Controls.ComboBoxItem { Content = name, Tag = code });
+        LangBox.SelectedIndex = Math.Max(0, Array.FindIndex(Languages, l => l.Code == Strings.Language));
         Update();
     }
 
@@ -72,6 +74,17 @@ public partial class MainWindow : Window
     public void OpenDrive() => Process.Start(new ProcessStartInfo("explorer.exe", _c.DrivePath) { UseShellExecute = true });
     private void OnOpenDrive(object s, RoutedEventArgs e) => OpenDrive();
     private void OnQuit(object s, RoutedEventArgs e) => _quit();
+
+    private static readonly (string Code, string Name)[] Languages = [("uz", "O'zbekcha"), ("en", "English"), ("ru", "Русский")];
+    private bool _reallyClose;
+
+    private void OnLanguage(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (LangBox.SelectedItem is System.Windows.Controls.ComboBoxItem { Tag: string code } && code != Strings.Language) _c.SetLanguage(code);
+    }
+
+    /// <summary>Til almashganda oyna qayta yaratiladi: eskisi (va unga tegishli fayl menejeri) haqiqatan yopiladi.</summary>
+    public void CloseForReal() { _reallyClose = true; _fm?.Close(); Close(); }
 
     private FileManagerWindow? _fm;
 

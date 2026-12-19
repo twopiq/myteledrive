@@ -5,6 +5,8 @@
         Title="TgDisk" Width="480" Height="330" WindowStartupLocation="CenterScreen">
     <Grid Margin="20">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <ComboBox x:Name="LangBox" HorizontalAlignment="Right" VerticalAlignment="Top" Width="110" Panel.ZIndex="1"
+                  ToolTip="{x:Static p:Strings.LanguageLabel}" SelectionChanged="OnLanguage"/>
         <StackPanel Orientation="Horizontal">
             <Ellipse x:Name="Dot" Width="14" Height="14" Fill="Gray" Margin="0,0,10,0" VerticalAlignment="Center"/>
             <TextBlock x:Name="StateText" FontSize="20" FontWeight="SemiBold"/>

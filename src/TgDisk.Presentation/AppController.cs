@@ -409,6 +409,9 @@ public sealed class AppController : ObservableObject
     /// <summary>Bekor qilingandan keyin uzish tugashini kutish chegarasi.</summary>
     public TimeSpan StopHardLimit { get; set; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>Chiqishda yakuniy sinxronlash (o'chirilganlarni kanaldan tozalash + indeksni almashish) uchun chegara.</summary>
+    public TimeSpan StopSyncLimit { get; set; } = TimeSpan.FromSeconds(6);
+
     public async Task StopAsync()
     {
         if (State is AppState.Stopped or AppState.Stopping) return;
@@ -432,6 +435,19 @@ public sealed class AppController : ObservableObject
                 _engine?.CancelUploads();
                 if (await Task.WhenAny(graceful, Task.Delay(StopHardLimit)).ConfigureAwait(false) != graceful)
                     _log("Chiqish: uzish tugamadi, majburan davom etilmoqda.");
+            }
+            // Yakuniy sinxronlash: yopishdan oldin indeks (papka/nom/o'chirish o'zgarishlari) va o'chirilgan fayllar Telegram'ga yetib boradi.
+            // Qisqa chegara bilan — katta yuklash kabi qotib qolmaydi.
+            if (_engine is not null && _sync is not null)
+            {
+                using var syncCts = new CancellationTokenSource(StopSyncLimit);
+                try
+                {
+                    await _engine.PurgeDeletedAsync(syncCts.Token).ConfigureAwait(false);
+                    await SyncIndexAsync(syncCts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { _log("Chiqish: yakuniy sinxronlash vaqt chegarasida tugamadi (keyingi ishga tushirishda davom etadi)."); }
+                catch (Exception e) { _log("Chiqishda sinxronlash xatosi: " + LogRedactor.Redact(e.Message)); }
             }
             if (_engine is not null)
             {

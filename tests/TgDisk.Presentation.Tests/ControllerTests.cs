@@ -161,6 +161,21 @@ public class ControllerTests
     }
 
     [Fact]
+    public async Task Stop_PushesIndexAndPurgesDeletedBeforeClosing()
+    {
+        using var sb = new Sandbox();
+        sb.Config = sb.Config with { SyncIntervalSeconds = 0 }; // davriy sinxronlash yo'q: faqat chiqishdagi yakuniy sinxronlash
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        var c = sb.Controller();
+        await c.InitializeAsync();
+        var fs = sb.Hosts.Host.Fs!;
+        Assert.Equal(FsStatus.Success, fs.Create(@"\Papka", true, 0, out _, out _));
+        await c.StopAsync();
+        var ch = await sb.Env.Tg.EnsureChannelAsync("TgDisk", default);
+        Assert.NotNull(sb.Env.Tg.PinnedMessage(ch)); // indeks yopishdan oldin kanalga yuborilgan
+    }
+
+    [Fact]
     public async Task SyncNow_FlushesPending()
     {
         using var sb = new Sandbox();

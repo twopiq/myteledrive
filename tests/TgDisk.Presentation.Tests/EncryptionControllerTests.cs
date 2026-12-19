@@ -375,7 +375,7 @@ public class StopTests
         sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
         sb.Env.Tg.UploadGate = ct => Task.Delay(Timeout.Infinite, ct); // yuklash hech qachon tugamaydi
         var c = sb.Controller();
-        c.StopGracePeriod = TimeSpan.FromMilliseconds(300); c.StopHardLimit = TimeSpan.FromSeconds(5);
+        c.StopGracePeriod = TimeSpan.FromMilliseconds(300); c.StopHardLimit = TimeSpan.FromSeconds(5); c.StopSyncLimit = TimeSpan.FromMilliseconds(300);
         await c.InitializeAsync();
         Assert.Equal(AppState.Mounted, c.State);
 

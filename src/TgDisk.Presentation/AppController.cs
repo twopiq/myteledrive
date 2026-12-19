@@ -111,13 +111,23 @@ public sealed class AppController : ObservableObject
         catch (Exception e) when (e is not OperationCanceledException) { Fail(e); }
     }
 
-    private async Task MountAsync(CancellationToken ct)
+    /// <summary>Ishlayotgan dvigatel (ichki fayl menejeri shu orqali ishlaydi). Mounted holatida null emas.</summary>
+    public DriveEngine? Engine => _engine;
+    /// <summary>Haqiqiy disk (WinFsp/WebDAV) ulanganmi; false bo'lsa faqat ichki fayl menejeri.</summary>
+    public bool HasDrive => _host is { IsMounted: true };
+
+    /// <summary>Disk drayverisiz ishlash: faqat ichki fayl menejeri (WinFsp o'rnatilmagan va WebDAV ham kerak bo'lmaganda).</summary>
+    public Task StartManagerOnlyAsync(CancellationToken ct = default) =>
+        _gateway is null ? Task.CompletedTask : MountAsync(ct, managerOnly: true);
+
+    private async Task MountAsync(CancellationToken ct, bool managerOnly = false)
     {
+        managerOnly |= Config.MountMode == "manager";
         try
         {
-            var winfsp = _hosts.DetectWinFsp();
-            bool winfspOk = winfsp is { IsSupported: true };
-            var fallback = Config.MountMode == "webdav" || (!winfspOk && Config.MountMode == "auto") ? _hosts.CreateFallbackHost(_log) : null;
+            var winfsp = managerOnly ? null : _hosts.DetectWinFsp();
+            bool winfspOk = managerOnly || winfsp is { IsSupported: true };
+            var fallback = !managerOnly && (Config.MountMode == "webdav" || (!winfspOk && Config.MountMode == "auto")) ? _hosts.CreateFallbackHost(_log) : null;
             if (!winfspOk && fallback is null)
             {
                 Message = winfsp is null ? Strings.WinFspMissing : Strings.WinFspOld;
@@ -145,9 +155,13 @@ public sealed class AppController : ObservableObject
             _fs = new DriveFileSystem(_engine, TimeSpan.FromSeconds(Config.FlushDelaySeconds), _log);
             await _engine.RunOutboxAsync(ct).ConfigureAwait(false); // oldingi sessiyadan qolgan yuklashlar
 
-            _host = fallback ?? _hosts.CreateHost(_log);
-            await _host.MountAsync(_fs, new MountOptions(Config.DriveLetter, "TgDisk", (long)Config.TotalSizeGiB << 30), ct).ConfigureAwait(false);
-            Message = fallback is null ? null : (_host.AccessInfo is { } url ? Strings.FallbackUnmapped(url) : Strings.FallbackActive);
+            if (managerOnly) { _host = null; Message = Strings.ManagerOnlyActive; }
+            else
+            {
+                _host = fallback ?? _hosts.CreateHost(_log);
+                await _host.MountAsync(_fs, new MountOptions(Config.DriveLetter, "TgDisk", (long)Config.TotalSizeGiB << 30), ct).ConfigureAwait(false);
+                Message = fallback is null ? null : (_host.AccessInfo is { } url ? Strings.FallbackUnmapped(url) : Strings.FallbackActive);
+            }
             State = AppState.Mounted;
             StartSyncLoop();
         }

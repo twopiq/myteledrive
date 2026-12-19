@@ -107,6 +107,39 @@ public static class Strings
         $"WebDAV is running but could not be mapped to a drive letter (is the WebClient service enabled?). Add it in Explorer as a network location: {url}",
         $"WebDAV работает, но не подключён к букве диска (включена ли служба WebClient?). Добавьте как сетевое расположение в проводнике: {url}");
 
+    public static string ManagerOnlyActive => T("Disk ulanmagan: fayllar ichki fayl menejeri orqali ishlaydi.",
+        "No drive mounted: files are available through the built-in file manager.", "Диск не подключён: файлы доступны через встроенный файловый менеджер.");
+
+    public static string FmUploaded(int n) => T($"Yuklandi: {n} ta fayl.", $"Uploaded {n} file(s).", $"Загружено файлов: {n}.");
+    public static string FmDownloaded(int n) => T($"Yuklab olindi: {n} ta fayl.", $"Downloaded {n} file(s).", $"Скачано файлов: {n}.");
+    public static string FmNameTaken => T("Bu nom band.", "That name is already taken.", "Это имя уже занято.");
+    public static string FmFolderNotEmpty => T("Papka bo'sh emas.", "The folder is not empty.", "Папка не пуста.");
+    public static string FmBadName => T("Noto'g'ri nom (\\ / : * ? \" < > | mumkin emas).", "Invalid name (\\ / : * ? \" < > | are not allowed).", "Недопустимое имя (нельзя \\ / : * ? \" < > |).");
+
+    public static string FmTitle => T("TgDisk — fayl menejeri", "TgDisk — file manager", "TgDisk — файловый менеджер");
+    public static string FmOpen => T("Fayl menejeri", "File manager", "Файловый менеджер");
+    public static string FmManagerOnlyBtn => T("Faqat fayl menejeri", "File manager only", "Только файловый менеджер");
+    public static string FmUp => T("Yuqoriga", "Up", "Вверх");
+    public static string FmRefresh => T("Yangilash", "Refresh", "Обновить");
+    public static string FmNewFolder => T("Yangi papka", "New folder", "Новая папка");
+    public static string FmUploadFiles => T("Fayl yuklash", "Upload files", "Загрузить файлы");
+    public static string FmUploadFolder => T("Papka yuklash", "Upload folder", "Загрузить папку");
+    public static string FmDownload => T("Yuklab olish", "Download", "Скачать");
+    public static string FmRename => T("Nomini o'zgartirish", "Rename", "Переименовать");
+    public static string FmDelete => T("O'chirish", "Delete", "Удалить");
+    public static string FmSearch => T("Qidirish:", "Search:", "Поиск:");
+    public static string FmColName => T("Nomi", "Name", "Имя");
+    public static string FmColSize => T("Hajmi", "Size", "Размер");
+    public static string FmColModified => T("O'zgargan", "Modified", "Изменён");
+    public static string FmDropHint => T("Fayllarni shu yerga tashlang", "Drop files here", "Перетащите файлы сюда");
+    public static string FmNamePrompt => T("Nomi:", "Name:", "Имя:");
+    public static string FmOk => T("Yaxshi", "OK", "ОК");
+    public static string FmCancel => T("Bekor qilish", "Cancel", "Отмена");
+    public static string FmPickFolder => T("Saqlash papkasini tanlang", "Choose a destination folder", "Выберите папку назначения");
+    public static string FmConfirmDelete(int n) => T($"{n} ta elementni o'chirasizmi? Papkalar ichidagilari bilan o'chadi.",
+        $"Delete {n} item(s)? Folders are deleted with their contents.", $"Удалить элементов: {n}? Папки удаляются вместе с содержимым.");
+    public static string FmPending(int n) => T($"Yuklanmoqda: {n}", $"Uploading: {n}", $"Загружается: {n}");
+
     // XAML yorliqlari
     public static string EncTitle => T("TgDisk — shifrlash", "TgDisk — encryption", "TgDisk — шифрование");
     public static string EncInfo => T("AES-256-GCM: fayl nomlari va tarkibi Telegram'da ko'rinmaydi. Parol yoki tiklash kalitini yo'qotsangiz, shifrlangan fayllarni qaytarib bo'lmaydi.", "AES-256-GCM: file names and contents are not visible in Telegram. If you lose the password or the recovery key, encrypted files cannot be recovered.", "AES-256-GCM: имена и содержимое файлов не видны в Telegram. Если вы потеряете пароль и ключ восстановления, зашифрованные файлы не восстановить.");

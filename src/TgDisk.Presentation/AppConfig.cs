@@ -21,7 +21,7 @@ public sealed record AppConfig
     public int SyncIntervalSeconds { get; init; } = 300;
     /// <summary>Ildizdagi har bir papka o'z Telegram kanalida saqlansin (kanal soni Telegram limitiga bog'liq).</summary>
     public bool FolderChannels { get; init; }
-    /// <summary>"auto": WinFsp bo'lsa u, aks holda WebDAV zaxira; "winfsp": faqat WinFsp; "webdav": har doim WebDAV.</summary>
+    /// <summary>"auto": WinFsp bo'lsa u, aks holda WebDAV zaxira; "winfsp": faqat WinFsp; "webdav": har doim WebDAV; "manager": disksiz, faqat ichki fayl menejeri.</summary>
     public string MountMode { get; init; } = "auto";
 
     private static readonly Regex Drive = new(@"^[A-Za-z]:$", RegexOptions.Compiled);
@@ -37,7 +37,7 @@ public sealed record AppConfig
         TotalSizeGiB = Math.Clamp(TotalSizeGiB, 1, 1 << 20),
         SyncIntervalSeconds = SyncIntervalSeconds <= 0 ? 0 : Math.Clamp(SyncIntervalSeconds, 15, 86400),
         ControlChannelTitle = string.IsNullOrWhiteSpace(ControlChannelTitle) ? "TgDisk" : ControlChannelTitle.Trim(),
-        MountMode = MountMode is "winfsp" or "webdav" ? MountMode : "auto",
+        MountMode = MountMode is "winfsp" or "webdav" or "manager" ? MountMode : "auto",
         Language = Language is "uz" or "en" or "ru" ? Language : "uz",
         DeviceId = DeviceId == Guid.Empty ? Guid.NewGuid() : DeviceId,
     };

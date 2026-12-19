@@ -1,0 +1,38 @@
+<Window x:Class="TgDisk.App.FileManagerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:p="clr-namespace:TgDisk.Presentation;assembly=TgDisk.Presentation"
+        Title="{x:Static p:Strings.FmTitle}" Width="820" Height="560" WindowStartupLocation="CenterScreen" AllowDrop="True">
+    <DockPanel Margin="8">
+        <WrapPanel DockPanel.Dock="Top">
+            <WrapPanel.Resources><Style TargetType="Button"><Setter Property="Padding" Value="8,4"/><Setter Property="Margin" Value="0,0,6,6"/></Style></WrapPanel.Resources>
+            <Button Content="{x:Static p:Strings.FmUp}" Click="OnUp"/>
+            <Button Content="{x:Static p:Strings.FmRefresh}" Click="OnRefresh"/>
+            <Button Content="{x:Static p:Strings.FmNewFolder}" Click="OnNewFolder"/>
+            <Button Content="{x:Static p:Strings.FmUploadFiles}" Click="OnUploadFiles"/>
+            <Button Content="{x:Static p:Strings.FmUploadFolder}" Click="OnUploadFolder"/>
+            <Button Content="{x:Static p:Strings.FmDownload}" Click="OnDownload"/>
+            <Button Content="{x:Static p:Strings.FmRename}" Click="OnRename"/>
+            <Button Content="{x:Static p:Strings.FmDelete}" Click="OnDelete"/>
+        </WrapPanel>
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="180"/></Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding DisplayPath}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" Text="{x:Static p:Strings.FmSearch}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+            <TextBox Grid.Column="2" Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}" Padding="3"/>
+        </Grid>
+        <StatusBar DockPanel.Dock="Bottom">
+            <StatusBarItem><TextBlock x:Name="StatusText" Text="{Binding Status}"/></StatusBarItem>
+            <StatusBarItem HorizontalAlignment="Right"><TextBlock x:Name="PendingText"/></StatusBarItem>
+        </StatusBar>
+        <ListView x:Name="List" ItemsSource="{Binding Items}" SelectionMode="Extended" MouseDoubleClick="OnDoubleClick">
+            <ListView.View>
+                <GridView>
+                    <GridViewColumn Header="{x:Static p:Strings.FmColName}" Width="400" DisplayMemberBinding="{Binding Name}"/>
+                    <GridViewColumn Header="{x:Static p:Strings.FmColSize}" Width="100" DisplayMemberBinding="{Binding SizeText}"/>
+                    <GridViewColumn Header="{x:Static p:Strings.FmColModified}" Width="200" DisplayMemberBinding="{Binding Modified, StringFormat=g}"/>
+                </GridView>
+            </ListView.View>
+        </ListView>
+    </DockPanel>
+</Window>

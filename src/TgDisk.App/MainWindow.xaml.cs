@@ -44,6 +44,9 @@ public partial class MainWindow : Window
         BtnRetry.Visibility = s is AppState.NeedsWinFsp or AppState.Error ? Visibility.Visible : Visibility.Collapsed;
         BtnLogin.Visibility = s == AppState.NeedsLogin ? Visibility.Visible : Visibility.Collapsed;
         BtnDrive.IsEnabled = BtnSync.IsEnabled = BtnEnc.IsEnabled = s == AppState.Mounted;
+        BtnDrive.IsEnabled &= _c.HasDrive;
+        BtnFm.Visibility = s == AppState.Mounted ? Visibility.Visible : Visibility.Collapsed;
+        BtnManagerOnly.Visibility = s == AppState.NeedsWinFsp ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnWinFspPage(object s, RoutedEventArgs e) =>
@@ -69,6 +72,20 @@ public partial class MainWindow : Window
     public void OpenDrive() => Process.Start(new ProcessStartInfo("explorer.exe", _c.DrivePath) { UseShellExecute = true });
     private void OnOpenDrive(object s, RoutedEventArgs e) => OpenDrive();
     private void OnQuit(object s, RoutedEventArgs e) => _quit();
+
+    private FileManagerWindow? _fm;
+
+    public void OpenFileManager()
+    {
+        if (_c.Engine is not { } engine) return;
+        if (_fm is { IsLoaded: true }) { _fm.Activate(); return; }
+        _fm = new FileManagerWindow(new FileManagerViewModel(engine));
+        _fm.Closed += (_, _) => _fm = null;
+        _fm.Show();
+    }
+
+    private void OnFileManager(object sender, RoutedEventArgs e) => OpenFileManager();
+    private async void OnManagerOnly(object sender, RoutedEventArgs e) { await _c.StartManagerOnlyAsync(); }
 
     private void OnEncryption(object sender, RoutedEventArgs e) => new EncryptionWindow(_c) { Owner = this }.ShowDialog();
 }

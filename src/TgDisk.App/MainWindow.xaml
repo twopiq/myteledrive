@@ -20,6 +20,8 @@
             <Button x:Name="BtnLogin" Content="{x:Static p:Strings.Login}" Click="OnLogin" Visibility="Collapsed"/>
             <Button x:Name="BtnDrive" Content="{x:Static p:Strings.TrayOpenDrive}" Click="OnOpenDrive"/>
             <Button x:Name="BtnSync" Content="{x:Static p:Strings.TraySync}" Click="OnSync"/>
+            <Button x:Name="BtnFm" Content="{x:Static p:Strings.FmOpen}" Click="OnFileManager" Visibility="Collapsed"/>
+            <Button x:Name="BtnManagerOnly" Content="{x:Static p:Strings.FmManagerOnlyBtn}" Click="OnManagerOnly" Visibility="Collapsed"/>
             <Button x:Name="BtnEnc" Content="{x:Static p:Strings.BtnEncryption}" Click="OnEncryption"/>
             <Button Content="{x:Static p:Strings.TrayQuit}" Click="OnQuit"/>
         </WrapPanel>

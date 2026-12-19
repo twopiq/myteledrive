@@ -10,7 +10,7 @@ namespace TgDisk.Infrastructure;
 /// "Portable (parol bilan)" vault: vault.bin = "TGV1" | m | t | p | salt16 | nonce12 | tag16 | cipher.
 /// KEK = Argon2id(parol, salt). Istalgan kompyuterda parol bilan ochiladi.
 /// </summary>
-public sealed class PasswordVault
+public sealed class PasswordVault : ISecretVault
 {
     private static readonly byte[] Magic = "TGV1"u8.ToArray();
     private const int HeaderSize = 4 + 12 + 16;

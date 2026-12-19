@@ -1,0 +1,134 @@
+using System.Windows;
+using TgDisk.Infrastructure;
+using TgDisk.Presentation;
+
+namespace TgDisk.App;
+
+public partial class App : Application
+{
+    private SingleInstance? _single;
+    private EventWaitHandle? _showSignal;
+    private AppController? _controller;
+    private TrayIcon? _tray;
+    private MainWindow? _main;
+    private WizardWindow? _wizard;
+    private FileLog? _log;
+    private bool _quitting;
+
+    protected override async void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        try { await StartAsync(); }
+        catch (Exception ex)
+        {
+            MessageBox.Show("Ishga tushirishda xato: " + LogRedactor.Redact(ex.Message), "TgDisk", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
+        }
+    }
+
+    private async Task StartAsync()
+    {
+        var paths = ResolvePaths();
+        if (paths is null) { Shutdown(0); return; }
+
+        _single = new SingleInstance(paths.Root);
+        var signalName = $"Global\\TgDisk-show-{_single.Id}";
+        if (!_single.IsFirst)
+        {
+            try { using var s = EventWaitHandle.OpenExisting(signalName); s.Set(); } catch (Exception) { }
+            Shutdown(0); return;
+        }
+        _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, signalName);
+        _ = Task.Run(() => { while (_showSignal.WaitOne()) Dispatcher.BeginInvoke(ShowMain); });
+
+        _log = new FileLog(paths.Logs);
+        var config = AppConfigStore.LoadOrCreate(paths.Config);
+        Action<string> log = _log.Write;
+        log($"TgDisk ishga tushdi. Ma'lumotlar: {paths.Root}{(paths.UsingFallback ? " (zaxira joy)" : "")}");
+
+        var env = new RealEnvironment(paths, log);
+        _controller = new AppController(paths, config, env, new WinFspHostFactory(), log);
+        _tray = new TrayIcon(() => _controller.State, () => _controller.PendingUploads);
+        _tray.ActionInvoked += OnTray;
+        _main = new MainWindow(_controller, StartWizard, Quit);
+        _controller.StateChanged += st => Dispatcher.BeginInvoke(() => OnState(st, env));
+
+        await _controller.InitializeAsync();
+        OnState(_controller.State, env); // boshlang'ich holat allaqachon o'zgargan bo'lishi mumkin
+    }
+
+    private PortablePaths? ResolvePaths()
+    {
+        var exeDir = AppContext.BaseDirectory;
+        try { return PortablePaths.Resolve(exeDir); }
+        catch (UnauthorizedAccessException)
+        {
+            var r = MessageBox.Show(
+                "Dastur papkasiga yozib bo'lmaydi (masalan, Program Files yoki faqat o'qiladigan USB).\n\n" +
+                "Ma'lumotlarni %LOCALAPPDATA%\\TgDisk papkasida saqlaymizmi? (Bu portable emas.)",
+                "TgDisk", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            return r == MessageBoxResult.Yes ? PortablePaths.Resolve(exeDir, allowFallback: true) : null;
+        }
+    }
+
+    private AppState _lastShown = (AppState)(-1);
+
+    private void OnState(AppState st, IAppEnvironment env)
+    {
+        _tray?.Refresh();
+        if (st == _lastShown) return;
+        _lastShown = st;
+        switch (st)
+        {
+            case AppState.NeedsLogin: StartWizard(); break;
+            case AppState.NeedsUnlock: AskUnlock(); break;
+            case AppState.NeedsWinFsp or AppState.Error: ShowMain(); break;
+            case AppState.Mounted:
+                _wizard?.Close(); _wizard = null;
+                _main?.Hide();
+                _tray?.Balloon("TgDisk", $"Disk {_controller!.Config.DriveLetter} ulandi");
+                break;
+        }
+    }
+
+    private void StartWizard()
+    {
+        if (_wizard is not null) { _wizard.Activate(); return; }
+        var vm = new LoginWizardViewModel(new RealEnvironment(_controller!.PathsForUi, _log!.Write));
+        vm.Completed += async result => { _wizard?.Close(); _wizard = null; await _controller.CompleteLoginAsync(result); };
+        _wizard = new WizardWindow(vm);
+        _wizard.Closed += (_, _) => { if (!_quitting && _controller!.State == AppState.NeedsLogin) { /* qolsin: tray'dan "Kirish" */ } _wizard = null; };
+        _wizard.Show();
+    }
+
+    private void AskUnlock()
+    {
+        var w = new UnlockWindow(pw => _controller!.TryUnlockAsync(pw));
+        if (w.ShowDialog() != true) Quit();
+    }
+
+    private void OnTray(TrayAction a)
+    {
+        switch (a)
+        {
+            case TrayAction.OpenWindow: ShowMain(); break;
+            case TrayAction.OpenDrive: _main?.OpenDrive(); break;
+            case TrayAction.SyncNow: _ = _controller!.SyncNowAsync(); break;
+            case TrayAction.Quit: Quit(); break;
+        }
+    }
+
+    private void ShowMain() { if (_main is null) return; _main.Update(); _main.Show(); _main.WindowState = WindowState.Normal; _main.Activate(); }
+
+    private async void Quit()
+    {
+        if (_quitting) return;
+        _quitting = true;
+        try { if (_controller is not null) await _controller.StopAsync(); }
+        finally
+        {
+            _tray?.Dispose(); _showSignal?.Dispose(); _single?.Dispose();
+            Shutdown(0);
+        }
+    }
+}

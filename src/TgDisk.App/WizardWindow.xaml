@@ -1,0 +1,75 @@
+<Window x:Class="TgDisk.App.WizardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:p="clr-namespace:TgDisk.Presentation;assembly=TgDisk.Presentation"
+        Title="TgDisk — kirish" Width="520" Height="520" WindowStartupLocation="CenterScreen" ResizeMode="NoResize">
+    <Window.Resources>
+        <Style x:Key="StepPanel" TargetType="StackPanel">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+        </Style>
+        <Style TargetType="TextBox"><Setter Property="Padding" Value="4"/><Setter Property="Margin" Value="0,4,0,8"/></Style>
+        <Style TargetType="PasswordBox"><Setter Property="Padding" Value="4"/><Setter Property="Margin" Value="0,4,0,8"/></Style>
+        <Style TargetType="TextBlock" x:Key="Hint"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Foreground" Value="#555"/></Style>
+    </Window.Resources>
+    <Grid Margin="20">
+        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Grid Grid.Row="0">
+            <StackPanel>
+                <StackPanel.Resources><Style TargetType="StackPanel" BasedOn="{StaticResource StepPanel}"/></StackPanel.Resources>
+
+                <StackPanel x:Name="PWelcome">
+                    <TextBlock Text="Xush kelibsiz" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                    <TextBlock x:Name="Disclaimer" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                    <CheckBox Content="Ogohlantirishlarni o'qidim va qabul qilaman" IsChecked="{Binding Accepted, Mode=TwoWay}"/>
+                </StackPanel>
+
+                <StackPanel x:Name="PVault">
+                    <TextBlock Text="Sirlarni saqlash" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                    <RadioButton Content="Shu kompyuterda eslab qol (tavsiya, parolsiz)" IsChecked="True" Margin="0,0,0,4"/>
+                    <RadioButton x:Name="PortableRadio" Content="Portable: parol bilan himoyalangan (USB'da istalgan kompyuterda)"
+                                 IsChecked="{Binding PortableVault, Mode=TwoWay}" Margin="0,0,0,8"/>
+                    <StackPanel x:Name="PortableFields" Visibility="Collapsed">
+                        <TextBlock Text="Parol (kamida 8 belgi)"/><PasswordBox x:Name="Pw1"/>
+                        <TextBlock Text="Parolni takrorlang"/><PasswordBox x:Name="Pw2"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Parolni unutsangiz, sessiya va kalitlarni tiklab bo'lmaydi."/>
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel x:Name="PKeys">
+                    <TextBlock Text="Telegram API kalitlari" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8"
+                               Text="my.telegram.org → API development tools orqali O'ZINGIZNING kalitlaringizni oling. Rasmiy Telegram ilovalari kalitlarini ishlatmang."/>
+                    <TextBlock Text="api_id"/><TextBox Text="{Binding ApiId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBlock Text="api_hash"/><TextBox Text="{Binding ApiHash, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                </StackPanel>
+
+                <StackPanel x:Name="PPhone">
+                    <TextBlock Text="Telefon raqami" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                    <TextBox Text="{Binding Phone, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="Xalqaro formatda, masalan +998901234567. Kod Telegram ilovangizga keladi."/>
+                </StackPanel>
+
+                <StackPanel x:Name="PCode">
+                    <TextBlock Text="Tasdiqlash kodi" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                    <TextBox Text="{Binding Code, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                </StackPanel>
+
+                <StackPanel x:Name="PPassword">
+                    <TextBlock Text="2FA (ikki bosqichli) paroli" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                    <PasswordBox x:Name="TwoFa"/>
+                </StackPanel>
+
+                <StackPanel x:Name="PDone">
+                    <TextBlock Text="Tayyor!" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="Kirish muvaffaqiyatli. Disk ulanadi; dastur tray'da ishlashda davom etadi."/>
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+        <TextBlock Grid.Row="1" Text="{Binding Error}" Foreground="#C0392B" TextWrapping="Wrap" Margin="0,8"/>
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Orqaga" Command="{Binding BackCommand}" Width="90" Margin="0,0,8,0" Padding="6"/>
+            <Button Content="{Binding NextText}" Command="{Binding NextCommand}" Width="130" Padding="6" IsDefault="True"/>
+        </StackPanel>
+    </Grid>
+</Window>

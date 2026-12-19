@@ -8,10 +8,13 @@ public sealed class SingleInstance : IDisposable
 {
     private readonly Mutex _mutex;
     public bool IsFirst { get; }
+    /// <summary>Papkaga xos qisqa identifikator (ikkinchi nusxa birinchisini oldinga chiqarish signali nomi uchun).</summary>
+    public string Id { get; }
 
     public SingleInstance(string dataDir)
     {
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(dataDir).ToLowerInvariant())))[..16];
+        Id = hash;
         _mutex = new Mutex(true, $"Global\\TgDisk-{hash}", out bool created);
         IsFirst = created;
     }

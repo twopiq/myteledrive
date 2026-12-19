@@ -1,0 +1,59 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace TgDisk.Presentation;
+
+/// <summary>config.json (sirsiz). Sxema versiyasi bilan.</summary>
+public sealed record AppConfig
+{
+    public int SchemaVersion { get; init; } = 1;
+    public Guid DeviceId { get; init; } = Guid.NewGuid();
+    public string DriveLetter { get; init; } = "T:";
+    public int ChunkSizeMiB { get; init; } = 1024;
+    public int CacheMaxGiB { get; init; } = 2;
+    public int ReadAheadMiB { get; init; } = 8;
+    public int FlushDelaySeconds { get; init; } = 5;
+    public string Language { get; init; } = "uz";
+    public bool AutoStart { get; init; }
+    public string ControlChannelTitle { get; init; } = "TgDisk";
+    public int TotalSizeGiB { get; init; } = 1024;
+
+    private static readonly Regex Drive = new(@"^[A-Za-z]:$", RegexOptions.Compiled);
+
+    /// <summary>Noto'g'ri qiymatlarni xavfsiz chegaralarga keltiradi.</summary>
+    public AppConfig Normalize() => this with
+    {
+        DriveLetter = Drive.IsMatch(DriveLetter ?? "") ? DriveLetter!.ToUpperInvariant() : "T:",
+        ChunkSizeMiB = Math.Clamp(ChunkSizeMiB, 256, 3900),
+        CacheMaxGiB = Math.Clamp(CacheMaxGiB, 0, 1024),
+        ReadAheadMiB = Math.Clamp(ReadAheadMiB, 0, 64),
+        FlushDelaySeconds = Math.Clamp(FlushDelaySeconds, 0, 3600),
+        TotalSizeGiB = Math.Clamp(TotalSizeGiB, 1, 1 << 20),
+        ControlChannelTitle = string.IsNullOrWhiteSpace(ControlChannelTitle) ? "TgDisk" : ControlChannelTitle.Trim(),
+        Language = Language is "uz" or "en" or "ru" ? Language : "uz",
+        DeviceId = DeviceId == Guid.Empty ? Guid.NewGuid() : DeviceId,
+    };
+}
+
+public static class AppConfigStore
+{
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    /// <summary>Fayl yo'q yoki buzilgan bo'lsa standart sozlamalar (va ular saqlanadi — DeviceId barqaror bo'lishi uchun).</summary>
+    public static AppConfig LoadOrCreate(string path)
+    {
+        AppConfig? cfg = null;
+        try { if (File.Exists(path)) cfg = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(path)); }
+        catch (JsonException) { }
+        var normalized = (cfg ?? new AppConfig()).Normalize();
+        if (cfg is null || normalized != cfg) Save(path, normalized);
+        return normalized;
+    }
+
+    public static void Save(string path, AppConfig cfg)
+    {
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(cfg.Normalize(), Json));
+        File.Move(tmp, path, overwrite: true);
+    }
+}

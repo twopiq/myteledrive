@@ -1,0 +1,23 @@
+using TgDisk.Infrastructure;
+using TgDisk.Mount;
+using TgDisk.Telegram;
+
+namespace TgDisk.Presentation;
+
+/// <summary>Tashqi bog'liqliklar (vault, Telegram, disk hosti) — testlarda almashtiriladi.</summary>
+public interface IAppEnvironment
+{
+    ISecretVault CreateMachineVault();                 // yaratadi va ochadi
+    ISecretVault CreatePortableVault(string password); // yaratadi va ochadi
+    ISecretVault? OpenMachineVault();                  // null: ochib bo'lmadi (boshqa kompyuter)
+    ISecretVault? OpenPortableVault(string password);  // null: parol noto'g'ri
+    ITelegramGateway CreateGateway(TelegramCredentials creds, Stream session);
+}
+
+public interface IDriveHostFactory
+{
+    WinFspInstall? DetectWinFsp();
+    IVirtualDriveHost CreateHost(Action<string>? log);
+}
+
+public sealed record LoginResult(ISecretVault Vault, ITelegramGateway Gateway);

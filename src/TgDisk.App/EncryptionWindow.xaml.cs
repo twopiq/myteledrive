@@ -87,4 +87,22 @@ public partial class EncryptionWindow : Window
         catch (Exception ex) { Say(ex.Message, true); }
         finally { IsEnabled = true; }
     }
+
+    private async void OnDisable(object sender, RoutedEventArgs e)
+    {
+        if (PwOld.Password.Length == 0) { Say(Strings.EncWrongCurrent, true); return; }
+        if (MessageBox.Show(this, Strings.EncDisableConfirm, Strings.EncTitle, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        string pw = PwOld.Password;
+        IsEnabled = false;
+        try
+        {
+            var ui = SynchronizationContext.Current;
+            await _c.DisableEncryptionAsync(pw, (d, t) => ui?.Post(_ => Say(Strings.EncDisabling(d, t)), null));
+            PwOld.Clear(); PwNew.Clear(); KeyBox.Visibility = KeyTitle.Visibility = Visibility.Collapsed;
+            Refresh(); Say(Strings.EncDisabled);
+        }
+        catch (System.Security.Cryptography.CryptographicException) { Say(Strings.EncWrongCurrent, true); }
+        catch (Exception ex) { Say(ex.Message, true); }
+        finally { IsEnabled = true; }
+    }
 }

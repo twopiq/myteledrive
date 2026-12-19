@@ -287,6 +287,46 @@ public sealed class AppController : ObservableObject
         if (_engine?.Crypto is { } c) c.EncryptNew = on;
     }
 
+    /// <summary>
+    /// Shifrlashni butunlay o'chiradi: parol tekshiriladi, barcha shifrlangan fayllar ochiq holda qayta yuklanadi, so'ng kalit qurilmadan va indeksdan olib tashlanadi.
+    /// Hamma fayl muvaffaqiyatli o'tkazilmaguncha kalit saqlanadi (xato bo'lsa istisno). Qaytadi: o'tkazilgan fayllar soni.
+    /// </summary>
+    public async Task<int> DisableEncryptionAsync(string password, Action<int, int>? progress = null, CancellationToken ct = default)
+    {
+        if (_vault is null || _engine is null || _meta is null) throw new InvalidOperationException("Avval tizimga kiring.");
+        if (!EncryptionEnabled) throw new InvalidOperationException("Shifrlash yoqilmagan.");
+        var bundle = KeyBundle.FromJson(_vault.Get(KeyBundleName));
+        if (bundle is not null)
+        {
+            if (string.IsNullOrEmpty(password)) throw new System.Security.Cryptography.CryptographicException("Parol bo'sh.");
+            await Task.Run(() => bundle.Unwrap(password), ct).ConfigureAwait(false); // noto'g'ri parol — CryptographicException
+        }
+        SetEncryptNewFiles(false); // bundan keyin yuklanadigan hamma narsa ochiq holda
+        var files = _meta.LiveFilesWithContent().Where(n => n.Current!.Encrypted && n.Size > 0).ToList();
+        int done = 0; progress?.Invoke(0, files.Count);
+        foreach (var f in files)
+        {
+            ct.ThrowIfCancellationRequested();
+            await _engine.PrepareWriteAsync(f.Id, truncate: false, ct).ConfigureAwait(false); // shifrlangan versiyani ochib staging'ga oladi
+            var first = new byte[1];
+            if (await _engine.ReadAsync(f.Id, 0, first, ct).ConfigureAwait(false) < 1) throw new IOException("Faylni o'qib bo'lmadi: " + f.Name);
+            _engine.Write(f.Id, 0, first); // o'zgarmagan bayt: faylni "o'zgargan" deb belgilaydi, yangi versiya ochiq holda yuklanadi
+            await _engine.FlushAsync(f.Id, ct).ConfigureAwait(false);
+            done++;
+            progress?.Invoke(done, files.Count);
+        }
+        var left = _meta.LiveFilesWithContent().Count(n => n.Current!.Encrypted && n.Size > 0);
+        if (left > 0) throw new IOException($"{left} ta fayl hali shifrlangan holda — shifrlash o'chirilmadi (qayta urinib ko'ring).");
+
+        _engine.Crypto = null;
+        _meta.SetProtector(null);
+        if (_sync is not null) { _sync.Protector = null; _sync.Bundle = null; }
+        _vault.Remove(KeyMaster); _vault.Remove(KeyBundleName); _vault.Remove(KeyEncryptNew);
+        _log($"Shifrlash o'chirildi ({done} ta fayl ochiq holatga o'tkazildi).");
+        try { await SyncIndexAsync(ct).ConfigureAwait(false); } catch (Exception e) when (e is not OperationCanceledException) { _log("Indeksni yangilab bo'lmadi: " + e.Message); }
+        return done;
+    }
+
     /// <summary>Parolni almashtiradi (fayllar qayta shifrlanmaydi). Eski parol noto'g'ri bo'lsa false.</summary>
     public bool ChangeEncryptionPassword(string oldPassword, string newPassword)
     {

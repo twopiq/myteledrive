@@ -173,6 +173,10 @@ public static class Strings
     public static string EncCurrentPassword => T("Joriy parol", "Current password", "Текущий пароль");
     public static string EncNewPasswordLabel => T("Yangi parol (o'zgartirish uchun)", "New password (to change it)", "Новый пароль (для смены)");
     public static string EncShowKeyBtn => T("Tiklash kalitini ko'rsatish", "Show recovery key", "Показать ключ восстановления");
+    public static string EncDisableBtn => T("Shifrlashni o'chirish", "Turn off encryption", "Отключить шифрование");
+    public static string EncDisableConfirm => T("Shifrlash butunlay o'chiriladi: barcha shifrlangan fayllar ochiq holda qayta yuklanadi (katta fayllarda uzoq davom etadi), keyin kalit o'chiriladi. Davom etasizmi?", "Encryption will be turned off completely: all encrypted files are re-uploaded unencrypted (this can take long for big files), then the key is removed. Continue?", "Шифрование будет полностью отключено: все зашифрованные файлы загрузятся заново в открытом виде (для больших файлов это долго), затем ключ удалится. Продолжить?");
+    public static string EncDisabling(int done, int total) => T($"Ochiq holatga o'tkazilmoqda: {done}/{total}…", $"Converting to plain: {done}/{total}…", $"Преобразование в открытый вид: {done}/{total}…");
+    public static string EncDisabled => T("Shifrlash o'chirildi.", "Encryption is turned off.", "Шифрование отключено.");
     public static string EncChangeBtn => T("Parolni o'zgartirish", "Change password", "Сменить пароль");
     public static string EncKeyTitle => T("Tiklash kaliti — qog'ozga yozib, xavfsiz joyda saqlang:", "Recovery key — write it down and keep it safe:", "Ключ восстановления — запишите и храните в надёжном месте:");
     public static string MainNotice => T("Telegram zaxira nusxa xizmati emas — fayllarni faqat shu yerda saqlamang.", "Telegram is not a backup service — do not keep files only here.", "Telegram — не сервис резервного копирования: не храните файлы только здесь.");

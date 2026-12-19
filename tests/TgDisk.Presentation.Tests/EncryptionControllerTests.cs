@@ -38,6 +38,35 @@ public class EncryptionControllerTests
     }
 
     [Fact]
+    public async Task DisableEncryption_ConvertsFilesToPlain_RemovesKey_AndSurvivesRestart()
+    {
+        var (sb, c) = await MountedAsync();
+        using var _ = sb;
+        c.EnableEncryption("parol-1");
+        var engine = c.Engine!;
+        var data = System.Security.Cryptography.RandomNumberGenerator.GetBytes(300_000);
+        var n = engine.CreateFile(@"\secret.bin");
+        await engine.PrepareWriteAsync(n.Id, true); engine.Write(n.Id, 0, data); await engine.FlushAsync(n.Id);
+        Assert.True(engine.Get(n.Id)!.Current!.Encrypted);
+
+        await Assert.ThrowsAnyAsync<System.Security.Cryptography.CryptographicException>(() => c.DisableEncryptionAsync("xato"));
+        Assert.True(c.EncryptionEnabled);
+
+        Assert.Equal(1, await c.DisableEncryptionAsync("parol-1"));
+        Assert.False(c.EncryptionEnabled);
+        Assert.False(engine.Get(n.Id)!.Current!.Encrypted);
+        var back = new byte[data.Length];
+        Assert.Equal(data.Length, await engine.ReadAsync(n.Id, 0, back));
+        Assert.Equal(data, back);
+        await c.StopAsync();
+
+        var c2 = sb.Controller();
+        await c2.InitializeAsync();
+        Assert.Equal(AppState.Mounted, c2.State);
+        Assert.False(c2.EncryptionEnabled);
+    }
+
+    [Fact]
     public async Task ChangePassword_WrongOldFails_NewWorks()
     {
         var (sb, c) = await MountedAsync();

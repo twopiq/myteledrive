@@ -155,7 +155,7 @@ public class ControllerTests
         Assert.False(sb.Hosts.Host.IsMounted);
         var msgs = new List<TgDisk.Telegram.ChannelMessage>();
         var ch = await sb.Env.Tg.EnsureChannelAsync("TgDisk", default);
-        await foreach (var m in sb.Env.Tg.ReadHistoryAsync(ch, 0, default)) msgs.Add(m);
+        await foreach (var m in sb.Env.Tg.ReadHistoryAsync(ch, 0, default)) if (m.FileName != "tgdisk-index.bin") msgs.Add(m); // indeks xabarini (fon sinxronlash qo'yadi) hisobga olmaymiz
         Assert.Single(msgs);
         Assert.Equal("salom.txt", msgs[0].FileName);
     }

@@ -10,6 +10,8 @@ public sealed record TelegramCredentials(int ApiId, string ApiHash);
 public sealed class WTelegramGateway : ITelegramGateway
 {
     private const int Block = 1024 * 1024;
+    /// <summary>upload.getFile limiti: 4096 ga karrali va 1 MiB ni bo'ladigan bo'lishi shart.</summary>
+    internal const int RequestLimit = Block;
 
     private readonly Client _client;
     private readonly FloodPolicy _policy;
@@ -169,7 +171,9 @@ public sealed class WTelegramGateway : ITelegramGateway
                 {
                     var input = new InputDocumentFileLocation
                     { id = loc.DocumentId, access_hash = loc.AccessHash, file_reference = loc.FileReference, thumb_size = "" };
-                    var res = await _client.Upload_GetFile(input, offset, dest.Length).ConfigureAwait(false);
+                    // MUHIM: Telegram limit 4096 ga karrali bo'lishini talab qiladi (aks holda LIMIT_INVALID). Oxirgi (to'liq bo'lmagan) blok va kichik
+                    // fayllar (masalan indeks, 2.6 KB) uchun ham har doim to'liq 1 MiB so'raymiz; server fayl oxirigacha qaytaradi.
+                    var res = await _client.Upload_GetFile(input, offset, RequestLimit).ConfigureAwait(false);
                     if (res is not Upload_File f) throw new NotSupportedException("CDN javoblari qo'llab-quvvatlanmaydi.");
                     f.bytes.AsSpan(0, Math.Min(f.bytes.Length, dest.Length)).CopyTo(dest.Span);
                     return Math.Min(f.bytes.Length, dest.Length);

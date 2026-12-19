@@ -17,7 +17,8 @@ public sealed class SessionStream : Stream
         _ms = b64 is null ? new MemoryStream() : new MemoryStream(Convert.FromBase64String(b64));
     }
 
-    private void Persist() => _vault.Set(_key, Convert.ToBase64String(_ms.ToArray()));
+    private bool _dirty;
+    private void Persist() { _vault.Set(_key, Convert.ToBase64String(_ms.ToArray())); _dirty = false; }
 
     public override bool CanRead => true;
     public override bool CanSeek => true;
@@ -26,7 +27,11 @@ public sealed class SessionStream : Stream
     public override long Position { get => _ms.Position; set => _ms.Position = value; }
     public override int Read(byte[] buffer, int offset, int count) => _ms.Read(buffer, offset, count);
     public override long Seek(long offset, SeekOrigin origin) => _ms.Seek(offset, origin);
+    // WTelegramClient sessiyani shunday yozadi: Position=0 → Write(hammasi) → SetLength(uzunlik). Write'dan keyin darhol saqlasak,
+    // jarayon shu orada o'chirilganda yangi ma'lumot + eski dum aralashgan BUZUQ sessiya saqlanib qoladi (qayta kirish talab qilinadi).
+    // Shuning uchun faqat ketma-ketlik oxirida (SetLength / Flush / Dispose) vault'ga yozamiz.
     public override void SetLength(long value) { _ms.SetLength(value); Persist(); }
-    public override void Write(byte[] buffer, int offset, int count) { _ms.Write(buffer, offset, count); Persist(); }
-    public override void Flush() => Persist();
+    public override void Write(byte[] buffer, int offset, int count) { _ms.Write(buffer, offset, count); _dirty = true; }
+    public override void Flush() { if (_dirty) Persist(); }
+    protected override void Dispose(bool disposing) { if (disposing && _dirty) Persist(); base.Dispose(disposing); }
 }

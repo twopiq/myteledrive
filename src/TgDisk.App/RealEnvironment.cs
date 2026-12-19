@@ -7,13 +7,13 @@ using TgDisk.Telegram;
 
 namespace TgDisk.App;
 
-/// <summary>Haqiqiy vault/Telegram yaratuvchi. Mavjud vault qayta kirishdan oldin vault.bin.bak ga ko'chiriladi (yo'qolmasligi uchun).</summary>
+/// <summary>Haqiqiy vault/Telegram yaratuvchi. Mavjud vault qayta kirishdan oldin vault.bin.bak-<vaqt> ga ko'chiriladi (yo'qolmasligi uchun).</summary>
 internal sealed class RealEnvironment(PortablePaths paths, Action<string> log) : IAppEnvironment
 {
     private void Backup()
     {
         if (!File.Exists(paths.Vault)) return;
-        File.Copy(paths.Vault, paths.Vault + ".bak", overwrite: true);
+        File.Copy(paths.Vault, paths.Vault + ".bak-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), overwrite: false); // har safar yangi nom: oldingi zaxira ustiga yozilmaydi
         File.Delete(paths.Vault);
     }
 

@@ -114,12 +114,13 @@ public sealed class AppController : ObservableObject
         var mode = VaultDetector.Detect(_paths.Vault);
         switch (mode)
         {
-            case VaultMode.None: State = AppState.NeedsLogin; return;
+            case VaultMode.None: _log("Kirish kerak: vault.bin topilmadi yoki tanilmadi (" + _paths.Vault + ")."); State = AppState.NeedsLogin; return;
             case VaultMode.Portable: State = AppState.NeedsUnlock; return;
             case VaultMode.MachineBound:
                 _vault = _env.OpenMachineVault();
                 if (_vault is null)
                 {
+                    _log("Kirish kerak: vault.bin ochilmadi (DPAPI/buzilgan fayl yoki boshqa foydalanuvchi).");
                     Message = Strings.VaultForeignMachine;
                     State = AppState.NeedsLogin; return;
                 }
@@ -150,7 +151,7 @@ public sealed class AppController : ObservableObject
             State = AppState.Connecting;
             var idStr = _vault!.Get("api_id"); var hash = _vault.Get("api_hash"); var phone = _vault.Get("phone");
             if (!int.TryParse(idStr, out int id) || string.IsNullOrEmpty(hash) || string.IsNullOrEmpty(phone))
-            { State = AppState.NeedsLogin; return; }
+            { _log("Kirish kerak: vault'da api_id/api_hash/telefon to'liq emas."); State = AppState.NeedsLogin; return; }
 
             _gateway = _env.CreateGateway(new TelegramCredentials(id, hash), new SessionStream(_vault, "session"));
             AuthState auth;
@@ -159,6 +160,7 @@ public sealed class AppController : ObservableObject
             if (auth != AuthState.LoggedIn)
             {
                 await _gateway.DisposeAsync().ConfigureAwait(false); _gateway = null;
+                _log($"Kirish kerak: Telegram sessiyasi yaroqsiz yoki yo'q (holat: {auth}).");
                 Message = Strings.SessionExpired;
                 State = AppState.NeedsLogin; return;
             }

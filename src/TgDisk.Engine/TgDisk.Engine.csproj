@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\TgDisk.Core\TgDisk.Core.csproj" />
+    <ProjectReference Include="..\TgDisk.Telegram\TgDisk.Telegram.csproj" />
+  </ItemGroup>
+</Project>

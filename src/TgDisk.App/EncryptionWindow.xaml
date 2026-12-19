@@ -1,0 +1,40 @@
+<Window x:Class="TgDisk.App.EncryptionWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:p="clr-namespace:TgDisk.Presentation;assembly=TgDisk.Presentation"
+        Title="{x:Static p:Strings.EncTitle}" Width="460" SizeToContent="Height" WindowStartupLocation="CenterOwner" ResizeMode="NoResize">
+    <StackPanel Margin="20">
+        <TextBlock x:Name="Status" FontSize="15" TextWrapping="Wrap"/>
+        <TextBlock Margin="0,6,0,10" Foreground="#555" TextWrapping="Wrap"
+                   Text="{x:Static p:Strings.EncInfo}"/>
+
+        <StackPanel x:Name="EnablePanel">
+            <TextBlock Text="{x:Static p:Strings.EncPasswordLabel}"/>
+            <PasswordBox x:Name="Pw1" Padding="4" Margin="0,2,0,6"/>
+            <TextBlock Text="{x:Static p:Strings.RepeatPassword}"/>
+            <PasswordBox x:Name="Pw2" Padding="4" Margin="0,2,0,6"/>
+            <Button Content="{x:Static p:Strings.EncEnableBtn}" Padding="8,5" HorizontalAlignment="Right" Click="OnEnable"/>
+            <Separator Margin="0,12"/>
+            <TextBlock Text="{x:Static p:Strings.EncOtherDevice}" TextWrapping="Wrap"/>
+            <PasswordBox x:Name="PwRestore" Padding="4" Margin="0,2,0,6"/>
+            <Button x:Name="BtnRestore" Content="{x:Static p:Strings.EncRestoreBtn}" Padding="8,5" HorizontalAlignment="Right" Click="OnRestore"/>
+        </StackPanel>
+
+        <StackPanel x:Name="ManagePanel" Visibility="Collapsed">
+            <CheckBox x:Name="ChkNew" Content="{x:Static p:Strings.EncNewFiles}" Margin="0,0,0,10" Click="OnToggleNew"/>
+            <TextBlock Text="{x:Static p:Strings.EncCurrentPassword}"/>
+            <PasswordBox x:Name="PwOld" Padding="4" Margin="0,2,0,6"/>
+            <TextBlock Text="{x:Static p:Strings.EncNewPasswordLabel}"/>
+            <PasswordBox x:Name="PwNew" Padding="4" Margin="0,2,0,6"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="{x:Static p:Strings.EncShowKeyBtn}" Padding="8,5" Margin="0,0,8,0" Click="OnShowKey"/>
+                <Button Content="{x:Static p:Strings.EncChangeBtn}" Padding="8,5" Click="OnChangePassword"/>
+            </StackPanel>
+        </StackPanel>
+
+        <TextBlock x:Name="KeyTitle" Margin="0,12,0,2" FontWeight="SemiBold" Visibility="Collapsed"
+                   Text="{x:Static p:Strings.EncKeyTitle}"/>
+        <TextBox x:Name="KeyBox" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" Padding="4" Visibility="Collapsed"/>
+        <TextBlock x:Name="Msg" Margin="0,8,0,0" TextWrapping="Wrap"/>
+    </StackPanel>
+</Window>

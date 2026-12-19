@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0-windows</TargetFramework></PropertyGroup>
+  <!-- DIQQAT: Redpoint.ThirdParty.WinFsp GPL-3.0-only; WinFsp o'zi GPLv3 + FLOSS istisnosi. Bu modulni tarqatish loyihaning ochiq manbali (GPLv3-mos) bo'lishini talab qiladi. -->
+  <ItemGroup>
+    <PackageReference Include="Redpoint.ThirdParty.WinFsp" Version="2026.1353.655" />
+    <ProjectReference Include="..\TgDisk.Mount\TgDisk.Mount.csproj" />
+  </ItemGroup>
+</Project>

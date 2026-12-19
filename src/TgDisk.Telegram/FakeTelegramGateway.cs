@@ -51,6 +51,26 @@ public sealed class FakeTelegramGateway : ITelegramGateway
         return Task.FromResult(_auth);
     }
 
+    /// <summary>Testlar: nechta so'rovdan keyin QR "skanerlangan" bo'ladi (-1 — hech qachon).</summary>
+    public int QrScanAfterPolls { get; set; } = 2;
+    public int QrTokenLifetimePolls { get; set; } = 100;
+    public int QrPolls { get; private set; }
+
+    public Task<QrLoginStatus> QrLoginStepAsync(CancellationToken ct)
+    {
+        Inject();
+        if (_auth == AuthState.LoggedIn) return Task.FromResult(new QrLoginStatus(AuthState.LoggedIn, null, null));
+        if (_auth == AuthState.NeedPassword) return Task.FromResult(new QrLoginStatus(AuthState.NeedPassword, null, null));
+        QrPolls++;
+        if (QrScanAfterPolls >= 0 && QrPolls > QrScanAfterPolls)
+        {
+            _auth = Password2Fa is null ? AuthState.LoggedIn : AuthState.NeedPassword;
+            return Task.FromResult(new QrLoginStatus(_auth, null, null));
+        }
+        int gen = QrPolls / Math.Max(1, QrTokenLifetimePolls); // token muddati o'tgach yangisi
+        return Task.FromResult(new QrLoginStatus(AuthState.WaitingForQr, $"tg://login?token=FAKE{gen}", DateTimeOffset.UtcNow.AddSeconds(30)));
+    }
+
     public Task<AuthState> SubmitLoginAsync(string value, CancellationToken ct)
     {
         switch (_auth)

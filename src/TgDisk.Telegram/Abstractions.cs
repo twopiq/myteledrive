@@ -1,6 +1,9 @@
 namespace TgDisk.Telegram;
 
-public enum AuthState { NeedPhone, NeedCode, NeedPassword, LoggedIn }
+public enum AuthState { NeedPhone, NeedCode, NeedPassword, LoggedIn, WaitingForQr }
+
+/// <summary>QR bilan kirish qadami: WaitingForQr bo'lsa Url (tg://login?token=…) QR sifatida ko'rsatiladi va ExpiresAt gacha amal qiladi.</summary>
+public sealed record QrLoginStatus(AuthState State, string? Url, DateTimeOffset? ExpiresAt);
 
 public sealed record ChannelRef(long Id, long AccessHash, string Title);
 
@@ -21,6 +24,12 @@ public interface ITelegramGateway : IAsyncDisposable
     Task<AuthState> BeginLoginAsync(string phone, CancellationToken ct);
     /// <summary>Kod yoki 2FA parolini yuboradi; keyingi talab qilingan holatni qaytaradi.</summary>
     Task<AuthState> SubmitLoginAsync(string value, CancellationToken ct);
+
+    /// <summary>
+    /// QR bilan kirish: har chaqiruv joriy tokenni (yoki yangisini) qaytaradi yoki skanerlangan bo'lsa LoggedIn / NeedPassword (2FA; parol SubmitLoginAsync bilan).
+    /// UI buni ~2 soniyada bir marta chaqiradi.
+    /// </summary>
+    Task<QrLoginStatus> QrLoginStepAsync(CancellationToken ct);
 
     /// <summary>Shu nomli shaxsiy kanalni topadi yoki yaratadi.</summary>
     Task<ChannelRef> EnsureChannelAsync(string title, CancellationToken ct);

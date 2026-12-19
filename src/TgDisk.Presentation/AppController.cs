@@ -1,0 +1,414 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using TgDisk.Core.Chunking;
+using TgDisk.Core.Crypto;
+using TgDisk.Core.Metadata;
+using TgDisk.Engine;
+using TgDisk.Infrastructure;
+using TgDisk.Mount;
+using TgDisk.Telegram;
+
+namespace TgDisk.Presentation;
+
+public enum AppState { Starting, NeedsUnlock, NeedsLogin, NeedsWinFsp, Connecting, Mounted, Stopping, Stopped, Error }
+
+/// <summary>Dastur hayot sikli: vault → sessiya → WinFsp tekshiruvi → dvigatel → ulash. UI faqat holatni ko'rsatadi.</summary>
+public sealed class AppController : ObservableObject
+{
+    public const string AccountId = "default";
+    /// <summary>QR bilan kirilganda vault'da "phone" o'rniga turadigan belgi (telefon noma'lum).</summary>
+    public const string QrPhoneMarker = "qr";
+
+    private readonly PortablePaths _paths;
+    private readonly IAppEnvironment _env;
+    private readonly IDriveHostFactory _hosts;
+    private readonly Action<string> _log;
+
+    private ISecretVault? _vault;
+    private ITelegramGateway? _gateway;
+    private MetadataStore? _meta;
+    private DriveEngine? _engine;
+    private IndexSync? _sync;
+    private CancellationTokenSource? _syncLoop;
+    private Task? _syncLoopTask;
+    private DriveFileSystem? _fs;
+    private IVirtualDriveHost? _host;
+
+    private readonly TgDisk.Updates.IUpdateService? _updates;
+    private readonly string _currentVersion;
+
+    public AppController(PortablePaths paths, AppConfig config, IAppEnvironment env, IDriveHostFactory hosts, Action<string>? log = null,
+        TgDisk.Updates.IUpdateService? updates = null, string currentVersion = "0.0.0")
+    {
+        _paths = paths; Config = config; _env = env; _hosts = hosts; _log = log ?? (_ => { });
+        _updates = updates; _currentVersion = currentVersion;
+    }
+
+    private TgDisk.Updates.ReleaseInfo? _availableUpdate;
+    /// <summary>Topilgan yangi versiya (yo'q bo'lsa null).</summary>
+    public TgDisk.Updates.ReleaseInfo? AvailableUpdate { get => _availableUpdate; private set => SetProperty(ref _availableUpdate, value); }
+    private string? _updateStatus;
+    public string? UpdateStatus { get => _updateStatus; private set => SetProperty(ref _updateStatus, value); }
+
+    /// <summary>Yangilanishni tekshiradi (CheckUpdates o'chiq yoki servis yo'q bo'lsa hech narsa qilmaydi). Xato bo'lsa jim: faqat log.</summary>
+    public async Task CheckForUpdateAsync(CancellationToken ct = default)
+    {
+        if (!Config.CheckUpdates || _updates is null) return;
+        try { AvailableUpdate = await _updates.CheckAsync(_currentVersion, ct).ConfigureAwait(false); }
+        catch (Exception e) when (e is TgDisk.Updates.UpdateException or HttpRequestException or TaskCanceledException or IOException)
+        { _log("Yangilanishni tekshirib bo'lmadi: " + e.Message); }
+    }
+
+    /// <summary>Topilgan yangilanishni yuklaydi va SHA-256 ni tekshiradi (almashtirmaydi). Qaytadi: ochilgan papka yoki null.</summary>
+    public async Task<string?> DownloadUpdateAsync(IProgress<double>? progress = null, CancellationToken ct = default)
+    {
+        if (_updates is null || AvailableUpdate is not { } rel) return null;
+        try
+        {
+            UpdateStatus = Strings.UpdateDownloading(rel.Version.ToString());
+            var dir = await _updates.DownloadAsync(rel, Path.Combine(_paths.Root, "updates"), progress, ct).ConfigureAwait(false);
+            UpdateStatus = Strings.UpdateDownloaded(rel.Version.ToString(), dir);
+            return dir;
+        }
+        catch (Exception e) when (e is TgDisk.Updates.UpdateException or HttpRequestException or TaskCanceledException or IOException)
+        {
+            _log("Yangilanishni yuklab bo'lmadi: " + e.Message);
+            UpdateStatus = Strings.UpdateFailed(e.Message);
+            return null;
+        }
+    }
+
+    public AppConfig Config { get; private set; }
+
+    /// <summary>Til ishlayotganda almashtirildi (UI oynalarni qayta yaratishi kerak).</summary>
+    public event Action<string>? LanguageChanged;
+
+    /// <summary>Tilni darhol qo'llaydi (Strings.Language), sozlamaga saqlaydi va <see cref="LanguageChanged"/> ni chaqiradi. Noma'lum til "uz" ga tushadi.</summary>
+    public void SetLanguage(string lang)
+    {
+        lang = Strings.Normalize(lang);
+        if (lang == Config.Language && Strings.Language == lang) return;
+        Config = Config with { Language = lang };
+        Strings.Language = lang;
+        try { AppConfigStore.Save(_paths.Config, Config); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _log("Sozlamani saqlab bo'lmadi: " + e.Message); }
+        LanguageChanged?.Invoke(lang);
+    }
+    public PortablePaths PathsForUi => _paths;
+
+    private AppState _state = AppState.Starting;
+    public AppState State { get => _state; private set { if (SetProperty(ref _state, value)) StateChanged?.Invoke(value); } }
+    public event Action<AppState>? StateChanged;
+
+    private string? _message;
+    /// <summary>Holat haqida foydalanuvchiga ko'rsatiladigan izoh (xato matni va h.k.).</summary>
+    public string? Message { get => _message; private set => SetProperty(ref _message, value); }
+
+    public int PendingUploads => _engine?.PendingUploads ?? 0;
+    public string DrivePath => Config.DriveLetter + "\\";
+
+    /// <summary>Dastur ochilganda chaqiriladi.</summary>
+    public async Task InitializeAsync(CancellationToken ct = default)
+    {
+        var mode = VaultDetector.Detect(_paths.Vault);
+        switch (mode)
+        {
+            case VaultMode.None: State = AppState.NeedsLogin; return;
+            case VaultMode.Portable: State = AppState.NeedsUnlock; return;
+            case VaultMode.MachineBound:
+                _vault = _env.OpenMachineVault();
+                if (_vault is null)
+                {
+                    Message = Strings.VaultForeignMachine;
+                    State = AppState.NeedsLogin; return;
+                }
+                await StartAsync(ct).ConfigureAwait(false); return;
+        }
+    }
+
+    public async Task<bool> TryUnlockAsync(string password, CancellationToken ct = default)
+    {
+        var v = _env.OpenPortableVault(password);
+        if (v is null) { Message = Strings.WrongPassword; return false; }
+        _vault = v; Message = null;
+        await StartAsync(ct).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>Wizard muvaffaqiyatli tugagach.</summary>
+    public Task CompleteLoginAsync(LoginResult login, CancellationToken ct = default)
+    {
+        _vault = login.Vault; _gateway = login.Gateway;
+        return MountAsync(ct);
+    }
+
+    private async Task StartAsync(CancellationToken ct)
+    {
+        try
+        {
+            State = AppState.Connecting;
+            var idStr = _vault!.Get("api_id"); var hash = _vault.Get("api_hash"); var phone = _vault.Get("phone");
+            if (!int.TryParse(idStr, out int id) || string.IsNullOrEmpty(hash) || string.IsNullOrEmpty(phone))
+            { State = AppState.NeedsLogin; return; }
+
+            _gateway = _env.CreateGateway(new TelegramCredentials(id, hash), new SessionStream(_vault, "session"));
+            AuthState auth;
+            try { auth = await _gateway.BeginLoginAsync(phone, ct).ConfigureAwait(false); }
+            catch (Exception) when (phone == QrPhoneMarker) { auth = AuthState.NeedPhone; } // QR bilan kirilgan, sessiya yaroqsiz — telefon yo'q
+            if (auth != AuthState.LoggedIn)
+            {
+                await _gateway.DisposeAsync().ConfigureAwait(false); _gateway = null;
+                Message = Strings.SessionExpired;
+                State = AppState.NeedsLogin; return;
+            }
+            await MountAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { Fail(e); }
+    }
+
+    /// <summary>Ishlayotgan dvigatel (ichki fayl menejeri shu orqali ishlaydi). Mounted holatida null emas.</summary>
+    public DriveEngine? Engine => _engine;
+    /// <summary>Haqiqiy disk (WinFsp/WebDAV) ulanganmi; false bo'lsa faqat ichki fayl menejeri.</summary>
+    public bool HasDrive => _host is { IsMounted: true };
+
+    /// <summary>Disk drayverisiz ishlash: faqat ichki fayl menejeri (WinFsp o'rnatilmagan va WebDAV ham kerak bo'lmaganda).</summary>
+    public Task StartManagerOnlyAsync(CancellationToken ct = default) =>
+        _gateway is null ? Task.CompletedTask : MountAsync(ct, managerOnly: true);
+
+    private async Task MountAsync(CancellationToken ct, bool managerOnly = false)
+    {
+        managerOnly |= Config.MountMode == "manager";
+        try
+        {
+            var cloud = !managerOnly && Config.MountMode == "cloud" ? _hosts.CreateCloudHost(_log) : null;
+            var winfsp = managerOnly || cloud is not null ? null : _hosts.DetectWinFsp();
+            bool winfspOk = managerOnly || cloud is not null || winfsp is { IsSupported: true };
+            var fallback = cloud ?? (!managerOnly && (Config.MountMode == "webdav" || (!winfspOk && Config.MountMode == "auto")) ? _hosts.CreateFallbackHost(_log) : null);
+            if (!winfspOk && fallback is null)
+            {
+                Message = winfsp is null ? Strings.WinFspMissing : Strings.WinFspOld;
+                State = AppState.NeedsWinFsp; return;
+            }
+            State = AppState.Connecting;
+            var channel = await _gateway!.EnsureChannelAsync(Config.ControlChannelTitle, ct).ConfigureAwait(false);
+
+            var master = LoadMasterKey();
+            _meta = new MetadataStore(_paths.IndexDir(AccountId), Config.DeviceId,
+                protector: master is null ? null : new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master)));
+            var cache = new BlockCache(_paths.BlockCache, (long)Config.CacheMaxGiB << 30);
+            long chunk = ChunkPlanner.NormalizeChunkSize((long)Config.ChunkSizeMiB * ChunkPlanner.MiB, _gateway.IsPremium);
+            var opts = new EngineOptions(chunk, (int)(Config.ReadAheadMiB));
+            _engine = new DriveEngine(_meta, _gateway, channel, cache, _paths.Staging,
+                Path.Combine(_paths.AccountDir(AccountId), "outbox.txt"), opts);
+            _engine.FolderChannels = Config.FolderChannels;
+            _engine.ChannelTitlePrefix = Config.ControlChannelTitle;
+            if (master is not null) _engine.Crypto = new EngineCrypto(master, _vault!.Get(KeyEncryptNew) != "0");
+            _sync = new IndexSync(_meta, _gateway, channel, Config.DeviceId, new FloodPolicy())
+            {
+                Protector = master is null ? null : new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master)),
+                Bundle = KeyBundle.FromJson(_vault!.Get(KeyBundleName)),
+            };
+            _fs = new DriveFileSystem(_engine, TimeSpan.FromSeconds(Config.FlushDelaySeconds), _log);
+            await _engine.RunOutboxAsync(ct).ConfigureAwait(false); // oldingi sessiyadan qolgan yuklashlar
+
+            if (managerOnly) { _host = null; Message = Strings.ManagerOnlyActive; }
+            else
+            {
+                _host = fallback ?? _hosts.CreateHost(_log);
+                await _host.MountAsync(_fs, new MountOptions(Config.DriveLetter, "TgDisk", (long)Config.TotalSizeGiB << 30,
+                    RootDir: cloud is null ? null : CloudRootDir()), ct).ConfigureAwait(false);
+                Message = cloud is not null ? Strings.CloudActive(_host.AccessInfo ?? CloudRootDir())
+                    : fallback is null ? null : (_host.AccessInfo is { } url ? Strings.FallbackUnmapped(url) : Strings.FallbackActive);
+            }
+            State = AppState.Mounted;
+            StartSyncLoop();
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { Fail(e); }
+    }
+
+    private string CloudRootDir() => string.IsNullOrWhiteSpace(Config.CloudRoot)
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "TgDisk")
+        : Config.CloudRoot!;
+
+    // ---------------- shifrlash ----------------
+
+    private const string KeyMaster = "master_key", KeyBundleName = "key_bundle", KeyEncryptNew = "encrypt_new";
+
+    /// <summary>Argon2id parametrlari (testlarda tezlashtiriladi).</summary>
+    public Argon2Params KdfParams { get; set; } = Argon2Params.Default;
+
+    public bool EncryptionEnabled => _vault?.Get(KeyMaster) is not null;
+    public bool EncryptNewFiles => EncryptionEnabled && _vault!.Get(KeyEncryptNew) != "0";
+
+    private byte[]? LoadMasterKey()
+    {
+        var b64 = _vault?.Get(KeyMaster);
+        if (b64 is null) return null;
+        try { var k = Convert.FromBase64String(b64); return k.Length == KeyHierarchy.KeySize ? k : null; }
+        catch (FormatException) { return null; }
+    }
+
+    private void ApplyMasterKey(byte[] master, bool encryptNew)
+    {
+        _vault!.Set(KeyMaster, Convert.ToBase64String(master));
+        _vault.Set(KeyEncryptNew, encryptNew ? "1" : "0");
+        if (_engine is not null) _engine.Crypto = new EngineCrypto(master, encryptNew);
+        var prot = new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master));
+        _meta?.SetProtector(prot);
+        if (_sync is not null) { _sync.Protector = prot; _sync.Bundle = KeyBundle.FromJson(_vault.Get(KeyBundleName)); }
+    }
+
+    /// <summary>Shifrlashni yoqadi. Qaytadi: tiklash kaliti (foydalanuvchiga FAQAT bir marta ko'rsatiladi/yozib qo'yiladi).</summary>
+    public string EnableEncryption(string password)
+    {
+        if (_vault is null) throw new InvalidOperationException("Avval tizimga kiring.");
+        if (string.IsNullOrEmpty(password)) throw new ArgumentException("Parol bo'sh.", nameof(password));
+        if (EncryptionEnabled) throw new InvalidOperationException("Shifrlash allaqachon yoqilgan.");
+        var (bundle, master) = KeyBundle.Create(password, KdfParams);
+        _vault.Set(KeyBundleName, bundle.ToJson());
+        ApplyMasterKey(master, true);
+        _log("Shifrlash yoqildi.");
+        return KeyBundle.ExportRecoveryKey(master);
+    }
+
+    /// <summary>Yangi fayllarni shifrlashni vaqtincha o'chirish/yoqish (mavjud shifrlangan fayllar o'qilaveradi).</summary>
+    public void SetEncryptNewFiles(bool on)
+    {
+        if (!EncryptionEnabled) throw new InvalidOperationException("Shifrlash yoqilmagan.");
+        _vault!.Set(KeyEncryptNew, on ? "1" : "0");
+        if (_engine?.Crypto is { } c) c.EncryptNew = on;
+    }
+
+    /// <summary>Parolni almashtiradi (fayllar qayta shifrlanmaydi). Eski parol noto'g'ri bo'lsa false.</summary>
+    public bool ChangeEncryptionPassword(string oldPassword, string newPassword)
+    {
+        var bundle = KeyBundle.FromJson(_vault?.Get(KeyBundleName));
+        if (bundle is null || string.IsNullOrEmpty(newPassword)) return false;
+        try { var nb = bundle.Rewrap(oldPassword, newPassword); _vault!.Set(KeyBundleName, nb.ToJson()); if (_sync is not null) _sync.Bundle = nb; }
+        catch (System.Security.Cryptography.CryptographicException) { return false; }
+        return true;
+    }
+
+    /// <summary>Parol tasdiqlangandan keyin tiklash kalitini qaytaradi (noto'g'ri parol — null).</summary>
+    public string? ShowRecoveryKey(string password)
+    {
+        var bundle = KeyBundle.FromJson(_vault?.Get(KeyBundleName));
+        if (bundle is null) return null;
+        try { return KeyBundle.ExportRecoveryKey(bundle.Unwrap(password)); }
+        catch (System.Security.Cryptography.CryptographicException) { return null; }
+    }
+
+    /// <summary>Parol unutilganda/yangi qurilmada: tiklash kaliti + yangi parol. Kalit bundle'ga mos kelmasa false.</summary>
+    public bool RestoreFromRecoveryKey(string recoveryKey, string newPassword)
+    {
+        if (_vault is null || string.IsNullOrEmpty(newPassword)) return false;
+        var master = KeyBundle.TryParseRecoveryKey(recoveryKey);
+        if (master is null) return false;
+        var existing = KeyBundle.FromJson(_vault.Get(KeyBundleName));
+        if (existing is not null && !existing.Matches(master)) return false;
+        _vault.Set(KeyBundleName, KeyBundle.Wrap(newPassword, master, KdfParams).ToJson());
+        ApplyMasterKey(master, _vault.Get(KeyEncryptNew) != "0");
+        _log("Shifrlash kaliti tiklash kaliti orqali tiklandi.");
+        return true;
+    }
+
+    /// <summary>WinFsp o'rnatilgandan keyin (yoki "qayta urinish" bosilganda).</summary>
+    public async Task RetryAsync(CancellationToken ct = default)
+    {
+        if (_gateway is null && _vault is not null) await StartAsync(ct).ConfigureAwait(false);
+        else if (_gateway is not null) await MountAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Kutayotgan yuklashlarni darhol yuboradi.</summary>
+    public async Task SyncNowAsync(CancellationToken ct = default)
+    {
+        if (_fs is null || _engine is null) return;
+        try
+        {
+            await _fs.FlushAllAsync().ConfigureAwait(false);
+            await _engine.RunOutboxAsync(ct).ConfigureAwait(false);
+            Message = null;
+            await SyncIndexAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { Message = LogRedactor.Redact(e.Message); _log("Sinxronlash xatosi: " + Message); }
+    }
+
+    /// <summary>Davriy fon sinxronlash (Config.SyncIntervalSeconds > 0 bo'lsa). Xatolar loopni to'xtatmaydi.</summary>
+    private void StartSyncLoop()
+    {
+        if (Config.SyncIntervalSeconds <= 0 || _syncLoopTask is { IsCompleted: false }) return;
+        _syncLoop = new CancellationTokenSource();
+        var ct = _syncLoop.Token; var period = TimeSpan.FromSeconds(Config.SyncIntervalSeconds);
+        _syncLoopTask = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(period);
+            try { while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false)) await SyncTickAsync(ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+        });
+    }
+
+    /// <summary>Bitta davriy sinxronlash qadami: kutayotgan yuklashlar + indeks almashish. Xatolar log'ga yoziladi.</summary>
+    public async Task SyncTickAsync(CancellationToken ct = default)
+    {
+        if (State != AppState.Mounted || _engine is null) return;
+        try
+        {
+            await _engine.RunOutboxAsync(ct).ConfigureAwait(false);
+            await SyncIndexAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { _log("Davriy sinxronlash xatosi: " + LogRedactor.Redact(e.Message)); }
+    }
+
+    /// <summary>Indeksni boshqa qurilmalar bilan sinxronlaydi: avval ularnikini oladi, keyin o'zinikini kanalga qo'yadi.</summary>
+    public async Task<PullResult> SyncIndexAsync(CancellationToken ct = default)
+    {
+        if (_sync is null) return new PullResult(0, 0, 0);
+        var res = await _sync.PullAsync(ct).ConfigureAwait(false);
+        await _sync.PushAsync(ct).ConfigureAwait(false);
+        if (res.Skipped > 0) Message = Strings.RemoteIndexEncrypted;
+        return res;
+    }
+
+    /// <summary>Yangi qurilmada: kanaldagi kalit bundle'ini parol bilan ochadi va shifrlashni shu qurilmada yoqadi. Parol noto'g'ri yoki bundle yo'q bo'lsa false.</summary>
+    public async Task<bool> RestoreKeyFromChannelAsync(string password, CancellationToken ct = default)
+    {
+        if (_sync is null || _vault is null) return false;
+        var bundle = await _sync.FetchKeyBundleAsync(ct).ConfigureAwait(false);
+        if (bundle is null) return false;
+        byte[] master;
+        try { master = bundle.Unwrap(password); }
+        catch (System.Security.Cryptography.CryptographicException) { return false; }
+        _vault.Set(KeyBundleName, bundle.ToJson());
+        ApplyMasterKey(master, true);
+        Message = null;
+        return true;
+    }
+
+    /// <summary>Xavfsiz uzish: avval kutayotgan yuklashlar, keyin disk, keyin sessiya.</summary>
+    public async Task StopAsync()
+    {
+        if (State is AppState.Stopped or AppState.Stopping) return;
+        State = AppState.Stopping;
+        try
+        {
+            if (_syncLoop is not null) { _syncLoop.Cancel(); try { await (_syncLoopTask ?? Task.CompletedTask).ConfigureAwait(false); } catch (OperationCanceledException) { } }
+            if (_host is not null) await _host.UnmountAsync(CancellationToken.None).ConfigureAwait(false); // ichida FlushAll
+            if (_engine is not null)
+            {
+                try { await _engine.RunOutboxAsync().ConfigureAwait(false); } catch (Exception e) { _log("Chiqishda yuklash xatosi: " + e.Message); }
+                if (_engine.PendingUploads > 0) Message = Strings.PendingUploadsLeft(_engine.PendingUploads);
+                await _engine.DisposeAsync().ConfigureAwait(false);
+            }
+            _fs?.Dispose(); _meta?.Dispose();
+            if (_gateway is not null) await _gateway.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception e) { _log("Uzishda xato: " + e.Message); }
+        finally { _vault?.Lock(); State = AppState.Stopped; }
+    }
+
+    private void Fail(Exception e)
+    {
+        Message = LogRedactor.Redact(e.Message);
+        _log($"Xato: {e.GetType().Name}: {Message}");
+        State = AppState.Error;
+    }
+}

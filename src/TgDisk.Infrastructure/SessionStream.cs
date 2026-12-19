@@ -1,0 +1,32 @@
+namespace TgDisk.Infrastructure;
+
+/// <summary>
+/// WTelegramClient sessiya ombori: baytlar vault ichida (base64) saqlanadi, diskka ochiq holda yozilmaydi.
+/// Har bir yozuv/flush vault'ga saqlanadi.
+/// </summary>
+public sealed class SessionStream : Stream
+{
+    private readonly ISecretVault _vault;
+    private readonly string _key;
+    private readonly MemoryStream _ms;
+
+    public SessionStream(ISecretVault vault, string key)
+    {
+        _vault = vault; _key = key;
+        var b64 = vault.Get(key);
+        _ms = b64 is null ? new MemoryStream() : new MemoryStream(Convert.FromBase64String(b64));
+    }
+
+    private void Persist() => _vault.Set(_key, Convert.ToBase64String(_ms.ToArray()));
+
+    public override bool CanRead => true;
+    public override bool CanSeek => true;
+    public override bool CanWrite => true;
+    public override long Length => _ms.Length;
+    public override long Position { get => _ms.Position; set => _ms.Position = value; }
+    public override int Read(byte[] buffer, int offset, int count) => _ms.Read(buffer, offset, count);
+    public override long Seek(long offset, SeekOrigin origin) => _ms.Seek(offset, origin);
+    public override void SetLength(long value) { _ms.SetLength(value); Persist(); }
+    public override void Write(byte[] buffer, int offset, int count) { _ms.Write(buffer, offset, count); Persist(); }
+    public override void Flush() => Persist();
+}

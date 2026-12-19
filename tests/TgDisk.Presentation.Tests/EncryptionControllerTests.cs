@@ -1,0 +1,333 @@
+using TgDisk.Core.Crypto;
+using TgDisk.Infrastructure;
+using TgDisk.Presentation;
+
+namespace TgDisk.Presentation.Tests;
+
+public class EncryptionControllerTests
+{
+    private static async Task<(Sandbox Sb, AppController C)> MountedAsync()
+    {
+        var sb = new Sandbox();
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        var c = sb.Controller();
+        c.KdfParams = new Argon2Params(1024, 1, 1);
+        await c.InitializeAsync();
+        Assert.Equal(AppState.Mounted, c.State);
+        return (sb, c);
+    }
+
+    [Fact]
+    public async Task Enable_ReturnsRecoveryKey_AndPersists_AcrossRestart()
+    {
+        var (sb, c) = await MountedAsync();
+        using var _ = sb;
+        Assert.False(c.EncryptionEnabled);
+        var rk = c.EnableEncryption("parol-1");
+        Assert.NotNull(KeyBundle.TryParseRecoveryKey(rk));
+        Assert.True(c.EncryptionEnabled);
+        Assert.True(c.EncryptNewFiles);
+        Assert.Throws<InvalidOperationException>(() => c.EnableEncryption("boshqa"));
+        await c.StopAsync();
+
+        var c2 = sb.Controller();
+        await c2.InitializeAsync(); // indeks endi shifrlangan holda ochilishi kerak
+        Assert.Equal(AppState.Mounted, c2.State);
+        Assert.True(c2.EncryptionEnabled);
+        Assert.Equal(rk, c2.ShowRecoveryKey("parol-1"));
+    }
+
+    [Fact]
+    public async Task ChangePassword_WrongOldFails_NewWorks()
+    {
+        var (sb, c) = await MountedAsync();
+        using var _ = sb;
+        var rk = c.EnableEncryption("eski");
+        Assert.False(c.ChangeEncryptionPassword("xato", "yangi"));
+        Assert.True(c.ChangeEncryptionPassword("eski", "yangi"));
+        Assert.Null(c.ShowRecoveryKey("eski"));
+        Assert.Equal(rk, c.ShowRecoveryKey("yangi"));
+    }
+
+    [Fact]
+    public async Task ToggleEncryptNew_Persists()
+    {
+        var (sb, c) = await MountedAsync();
+        using var _ = sb;
+        c.EnableEncryption("p");
+        c.SetEncryptNewFiles(false);
+        Assert.False(c.EncryptNewFiles);
+        Assert.True(c.EncryptionEnabled);
+        c.SetEncryptNewFiles(true);
+        Assert.True(c.EncryptNewFiles);
+    }
+
+    [Fact]
+    public async Task RestoreFromRecoveryKey_RejectsForeignKey_AcceptsRightOne()
+    {
+        var (sb, c) = await MountedAsync();
+        using var _ = sb;
+        var rk = c.EnableEncryption("eski");
+        var foreign = KeyBundle.ExportRecoveryKey(KeyHierarchy.NewMasterKey());
+        Assert.False(c.RestoreFromRecoveryKey(foreign, "x"));
+        Assert.False(c.RestoreFromRecoveryKey("axmoqlik", "x"));
+        Assert.True(c.RestoreFromRecoveryKey(rk, "butunlay-yangi"));
+        Assert.Null(c.ShowRecoveryKey("eski"));
+        Assert.Equal(rk, c.ShowRecoveryKey("butunlay-yangi"));
+    }
+
+    [Fact]
+    public async Task Methods_RequireEnabledEncryption()
+    {
+        var (sb, c) = await MountedAsync();
+        using var _ = sb;
+        Assert.Throws<InvalidOperationException>(() => c.SetEncryptNewFiles(true));
+        Assert.False(c.ChangeEncryptionPassword("a", "b"));
+        Assert.Null(c.ShowRecoveryKey("a"));
+    }
+}
+
+public class SyncControllerTests
+{
+    [Fact]
+    public async Task SyncNow_PushesIndexToChannel()
+    {
+        using var sb = new Sandbox();
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        var c = sb.Controller();
+        await c.InitializeAsync();
+        Assert.Equal(AppState.Mounted, c.State);
+        await c.SyncNowAsync();
+        var ch = await sb.Env.Tg.EnsureChannelAsync(sb.Config.ControlChannelTitle, default);
+        Assert.NotNull(sb.Env.Tg.PinnedMessage(ch));
+        Assert.Equal(0, (await c.SyncIndexAsync()).Merged);
+    }
+
+    [Fact]
+    public async Task RestoreKeyFromChannel_WithoutBundle_ReturnsFalse()
+    {
+        using var sb = new Sandbox();
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        var c = sb.Controller();
+        await c.InitializeAsync();
+        Assert.False(await c.RestoreKeyFromChannelAsync("x"));
+    }
+
+    [Fact]
+    public async Task RestoreKeyFromChannel_AfterEnableOnAnotherDevice_Works()
+    {
+        using var sb = new Sandbox();
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        var c = sb.Controller();
+        c.KdfParams = new TgDisk.Core.Crypto.Argon2Params(1024, 1, 1);
+        await c.InitializeAsync();
+        var rk = c.EnableEncryption("parol");
+        await c.SyncNowAsync();
+        Assert.NotNull(rk);
+        Assert.False(await c.RestoreKeyFromChannelAsync("noto'g'ri"));
+        Assert.True(await c.RestoreKeyFromChannelAsync("parol"));
+        Assert.Equal(rk, c.ShowRecoveryKey("parol"));
+    }
+}
+
+public class PeriodicSyncTests
+{
+    [Fact]
+    public void Config_SyncInterval_Normalizes()
+    {
+        Assert.Equal(300, new AppConfig().Normalize().SyncIntervalSeconds);
+        Assert.Equal(0, (new AppConfig { SyncIntervalSeconds = -5 }).Normalize().SyncIntervalSeconds);
+        Assert.Equal(15, (new AppConfig { SyncIntervalSeconds = 2 }).Normalize().SyncIntervalSeconds);
+    }
+
+    [Fact]
+    public async Task Tick_PushesIndex_AndSwallowsErrors_AndStopCancelsLoop()
+    {
+        using var sb = new Sandbox();
+        sb.Config = sb.Config with { SyncIntervalSeconds = 15 };
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        var c = sb.Controller();
+        await c.InitializeAsync();
+        Assert.Equal(AppState.Mounted, c.State);
+        await c.SyncTickAsync();
+        var ch = await sb.Env.Tg.EnsureChannelAsync(sb.Config.ControlChannelTitle, default);
+        Assert.NotNull(sb.Env.Tg.PinnedMessage(ch));
+
+        sb.Env.Tg.TransientNext = 100; // tarmoq xatosi — tick tashqariga chiqarmasligi kerak
+        await c.SyncTickAsync();
+        Assert.Contains(sb.Log, l => l.Contains("Davriy sinxronlash xatosi"));
+        sb.Env.Tg.TransientNext = 0;
+
+        await c.StopAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(AppState.Stopped, c.State);
+    }
+}
+
+public class FallbackModeTests
+{
+    private static async Task<(Sandbox Sb, AppController C)> StartAsync(Action<Sandbox> cfg)
+    {
+        var sb = new Sandbox();
+        cfg(sb);
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        var c = sb.Controller();
+        await c.InitializeAsync();
+        return (sb, c);
+    }
+
+    [Fact]
+    public async Task Auto_NoWinFsp_UsesFallback_AndExplains()
+    {
+        var (sb, c) = await StartAsync(s => { s.Hosts.Install = null; s.Hosts.Fallback = new FakeHost { AccessInfo = "http://127.0.0.1:1/x/" }; });
+        using var _ = sb;
+        Assert.Equal(AppState.Mounted, c.State);
+        Assert.True(sb.Hosts.Fallback!.IsMounted);
+        Assert.False(sb.Hosts.Host.IsMounted);
+        Assert.Contains("http://127.0.0.1:1/x/", c.Message);
+    }
+
+    [Fact]
+    public async Task Auto_NoWinFsp_MappedFallback_ShowsInfoMessage()
+    {
+        var (sb, c) = await StartAsync(s => { s.Hosts.Install = null; s.Hosts.Fallback = new FakeHost(); });
+        using var _ = sb;
+        Assert.Equal(AppState.Mounted, c.State);
+        Assert.Contains("WebDAV", c.Message);
+    }
+
+    [Fact]
+    public async Task Auto_WithWinFsp_PrefersWinFsp()
+    {
+        var (sb, c) = await StartAsync(s => s.Hosts.Fallback = new FakeHost());
+        using var _ = sb;
+        Assert.True(sb.Hosts.Host.IsMounted);
+        Assert.False(sb.Hosts.Fallback!.IsMounted);
+        Assert.Null(c.Message);
+    }
+
+    [Fact]
+    public async Task ForcedWebDav_UsesFallbackEvenWithWinFsp()
+    {
+        var (sb, c) = await StartAsync(s => { s.Config = s.Config with { MountMode = "webdav" }; s.Hosts.Fallback = new FakeHost(); });
+        using var _ = sb;
+        Assert.True(sb.Hosts.Fallback!.IsMounted);
+        Assert.False(sb.Hosts.Host.IsMounted);
+    }
+
+    [Fact]
+    public async Task WinFspOnlyMode_DoesNotFallBack()
+    {
+        var (sb, c) = await StartAsync(s => { s.Config = s.Config with { MountMode = "winfsp" }; s.Hosts.Install = null; s.Hosts.Fallback = new FakeHost(); });
+        using var _ = sb;
+        Assert.Equal(AppState.NeedsWinFsp, c.State);
+        Assert.False(sb.Hosts.Fallback!.IsMounted);
+    }
+
+    [Fact]
+    public async Task CloudMode_UsesCloudHost_WithoutWinFsp_AndPassesRootDir()
+    {
+        var (sb, c) = await StartAsync(s => { s.Config = s.Config with { MountMode = "cloud", CloudRoot = @"D:\Sync" }; s.Hosts.Install = null; s.Hosts.Cloud = new FakeHost(); });
+        using var _ = sb;
+        Assert.Equal(AppState.Mounted, c.State);
+        Assert.True(sb.Hosts.Cloud!.IsMounted);
+        Assert.Equal(@"D:\Sync", sb.Hosts.Cloud.Options!.RootDir);
+        Assert.Contains(@"D:\Sync", c.Message);
+        Assert.False(sb.Hosts.Host.IsMounted);
+    }
+
+    [Fact]
+    public async Task CloudMode_WithoutCloudHost_FallsBackToWinFsp()
+    {
+        var (sb, c) = await StartAsync(s => s.Config = s.Config with { MountMode = "cloud" });
+        using var _ = sb;
+        Assert.Equal(AppState.Mounted, c.State);
+        Assert.True(sb.Hosts.Host.IsMounted);
+    }
+
+    [Fact]
+    public void MountMode_Normalizes()
+    {
+        Assert.Equal("auto", new AppConfig { MountMode = "zzz" }.Normalize().MountMode);
+        Assert.Equal("webdav", new AppConfig { MountMode = "webdav" }.Normalize().MountMode);
+    }
+}
+
+/// <summary>Global Strings.Language ni o'zgartiradi — boshqa testlar bilan parallel ishlamasligi kerak.</summary>
+[CollectionDefinition("global-language", DisableParallelization = true)]
+public class GlobalLanguageCollection;
+
+[Collection("global-language")]
+public class LanguageSwitchTests
+{
+    [Fact]
+    public void SetLanguage_AppliesPersistsAndNotifies()
+    {
+        using var sb = new Sandbox();
+        var c = sb.Controller();
+        var seen = new List<string>();
+        c.LanguageChanged += seen.Add;
+        var before = Strings.Language;
+        try
+        {
+            c.SetLanguage("ru");
+            Assert.Equal("ru", Strings.Language);
+            Assert.Equal("ru", c.Config.Language);
+            Assert.Equal("ru", AppConfigStore.LoadOrCreate(sb.Paths.Config).Language);
+            c.SetLanguage("ru"); // o'zgarmadi — hodisa yo'q
+            c.SetLanguage("xx"); // noma'lum -> uz
+            Assert.Equal(["ru", "uz"], seen);
+            Assert.Equal("uz", Strings.Language);
+        }
+        finally { Strings.Language = before; }
+    }
+}
+
+public class UpdateControllerTests
+{
+    private sealed class FakeUpdates : TgDisk.Updates.IUpdateService
+    {
+        public TgDisk.Updates.ReleaseInfo? Release; public Exception? Fail; public string? SeenVersion;
+        public Task<TgDisk.Updates.ReleaseInfo?> CheckAsync(string v, CancellationToken ct = default)
+        { SeenVersion = v; if (Fail is not null) throw Fail; return Task.FromResult(Release); }
+        public Task<string> DownloadAsync(TgDisk.Updates.ReleaseInfo r, string dest, IProgress<double>? p = null, CancellationToken ct = default)
+        { if (Fail is not null) throw Fail; return Task.FromResult(Path.Combine(dest, r.Version.ToString(), "TgDisk")); }
+    }
+
+    private static TgDisk.Updates.ReleaseInfo Rel() => new(new TgDisk.Updates.SemVer(2, 0, 0, ""), "v2.0.0", "https://github.com/o/r/releases/tag/v2.0.0", "z.zip", "https://github.com/z", "https://github.com/s");
+
+    [Fact]
+    public async Task Check_sets_available_and_passes_current_version()
+    {
+        using var sb = new Sandbox(); var u = new FakeUpdates { Release = Rel() };
+        var c = new AppController(sb.Paths, sb.Config, sb.Env, sb.Hosts, sb.Log.Add, u, "1.0.0");
+        await c.CheckForUpdateAsync();
+        Assert.Equal("1.0.0", u.SeenVersion); Assert.Equal("2.0.0", c.AvailableUpdate!.Version.ToString());
+    }
+
+    [Fact]
+    public async Task Check_disabled_or_failing_is_silent()
+    {
+        using var sb = new Sandbox(); var u = new FakeUpdates { Release = Rel() };
+        var off = new AppController(sb.Paths, sb.Config with { CheckUpdates = false }, sb.Env, sb.Hosts, sb.Log.Add, u, "1.0.0");
+        await off.CheckForUpdateAsync(); Assert.Null(u.SeenVersion); Assert.Null(off.AvailableUpdate);
+        u.Fail = new TgDisk.Updates.UpdateException("tarmoq");
+        var on = new AppController(sb.Paths, sb.Config, sb.Env, sb.Hosts, sb.Log.Add, u, "1.0.0");
+        await on.CheckForUpdateAsync(); Assert.Null(on.AvailableUpdate); Assert.Contains(sb.Log, l => l.Contains("tarmoq"));
+    }
+
+    [Fact]
+    public async Task Download_reports_status_and_failure()
+    {
+        using var sb = new Sandbox(); var u = new FakeUpdates { Release = Rel() };
+        var c = new AppController(sb.Paths, sb.Config, sb.Env, sb.Hosts, sb.Log.Add, u, "1.0.0");
+        Assert.Null(await c.DownloadUpdateAsync()); // hali topilmagan
+        await c.CheckForUpdateAsync();
+        var dir = await c.DownloadUpdateAsync();
+        Assert.EndsWith("TgDisk", dir); Assert.Contains("2.0.0", c.UpdateStatus);
+        u.Fail = new TgDisk.Updates.UpdateException("SHA-256 mos kelmadi");
+        Assert.Null(await c.DownloadUpdateAsync()); Assert.Contains("SHA-256", c.UpdateStatus);
+    }
+
+    [Fact]
+    public void Defaults_are_safe() { var c = new AppConfig(); Assert.True(c.CheckUpdates); Assert.Equal("twopiq/myteledrive", c.UpdateRepo); }
+}

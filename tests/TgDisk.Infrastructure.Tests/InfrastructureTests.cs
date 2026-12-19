@@ -122,3 +122,79 @@ public class PasswordVaultTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => v.Set("a", "b"));
     }
 }
+
+public class DpapiVaultAndSessionTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "dv-" + Guid.NewGuid().ToString("N"));
+    private string P => Path.Combine(_dir, "vault.bin");
+    private static byte[] Xor(byte[] d) => d.Select(b => (byte)(b ^ 0x33)).ToArray();
+    public DpapiVaultAndSessionTests() => Directory.CreateDirectory(_dir);
+    public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
+
+    [Fact]
+    public void RoundTrip_NoPlaintext_AndDetectMode()
+    {
+        var v = new DpapiVault(P, Xor, Xor); v.Create(); v.Set("api_hash", "TOP-SECRET-HASH");
+        Assert.DoesNotContain("TOP-SECRET-HASH", System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(P)));
+        Assert.Equal(VaultMode.MachineBound, VaultDetector.Detect(P));
+        var v2 = new DpapiVault(P, Xor, Xor);
+        Assert.True(v2.TryOpen());
+        Assert.Equal("TOP-SECRET-HASH", v2.Get("api_hash"));
+    }
+
+    [Fact]
+    public void OtherMachine_CannotOpen()
+    {
+        var v = new DpapiVault(P, Xor, Xor); v.Create(); v.Set("k", "v");
+        static byte[] Fail(byte[] _) => throw new System.Security.Cryptography.CryptographicException();
+        Assert.False(new DpapiVault(P, Xor, Fail).TryOpen());
+    }
+
+    [Fact]
+    public void Detect_NoneForMissingOrForeignFile_AndPortableForPasswordVault()
+    {
+        Assert.Equal(VaultMode.None, VaultDetector.Detect(P));
+        File.WriteAllText(P, "garbage-garbage");
+        Assert.Equal(VaultMode.None, VaultDetector.Detect(P));
+        var pv = new PasswordVault(P, new TgDisk.Core.Crypto.Argon2Params(1024, 1, 1)); pv.Create("x");
+        Assert.Equal(VaultMode.Portable, VaultDetector.Detect(P));
+    }
+
+    [Fact]
+    public void SessionStream_PersistsInVault_AndReloads()
+    {
+        var v = new DpapiVault(P, Xor, Xor); v.Create();
+        using (var s = new SessionStream(v, "session")) { s.Write([1, 2, 3, 4], 0, 4); s.Flush(); }
+        using var s2 = new SessionStream(v, "session");
+        Assert.Equal(4, s2.Length);
+        var buf = new byte[4]; Assert.Equal(4, s2.Read(buf, 0, 4));
+        Assert.Equal([1, 2, 3, 4], buf);
+        Assert.DoesNotContain("AQIDBA", System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(P))); // base64 ochiq holda emas
+    }
+}
+
+public class FileLogTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "fl-" + Guid.NewGuid().ToString("N"));
+    public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
+
+    [Fact]
+    public void Writes_Redacted_Lines()
+    {
+        var log = new FileLog(_dir);
+        log.Write("kirish +998901234567 api_hash=0123456789abcdef0123456789abcdef");
+        var text = File.ReadAllText(Path.Combine(_dir, "registro.log"));
+        Assert.DoesNotContain("0123456789abcdef", text);
+        Assert.DoesNotContain("901234567", text);
+    }
+
+    [Fact]
+    public void Rotates_AndKeepsAtMostN_Files()
+    {
+        var log = new FileLog(_dir, maxBytes: 200, keep: 3);
+        for (int i = 0; i < 60; i++) log.Write(new string('x', 50));
+        var files = Directory.GetFiles(_dir).Select(Path.GetFileName).OrderBy(x => x).ToList();
+        Assert.Equal(["registro.1.log", "registro.2.log", "registro.log"], files);
+        Assert.All(Directory.GetFiles(_dir), f => Assert.True(new FileInfo(f).Length <= 400));
+    }
+}

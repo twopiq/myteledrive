@@ -1,0 +1,77 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace TgDisk.Infrastructure;
+
+/// <summary>
+/// "Shu kompyuterda eslab qol" rejimi: vault.bin = "TGD1" || DPAPI(CurrentUser, entropy)(JSON).
+/// Boshqa kompyuter/foydalanuvchida ochilmaydi (TryOpen false) — portable parol rejimiga o'tish yoki qayta kirish kerak.
+/// </summary>
+public sealed class DpapiVault : ISecretVault
+{
+    private static readonly byte[] Magic = "TGD1"u8.ToArray();
+    private static readonly byte[] Entropy = "TgDisk.AppSalt.v1"u8.ToArray();
+
+    private readonly string _path;
+    private readonly Func<byte[], byte[]> _protect;
+    private readonly Func<byte[], byte[]> _unprotect;
+    private readonly Dictionary<string, string> _data = new();
+    private bool _open;
+
+    public DpapiVault(string path, Func<byte[], byte[]>? protect = null, Func<byte[], byte[]>? unprotect = null)
+    {
+        _path = path;
+        _protect = protect ?? DefaultProtect;
+        _unprotect = unprotect ?? DefaultUnprotect;
+    }
+
+    private static byte[] DefaultProtect(byte[] d) =>
+        OperatingSystem.IsWindows() ? ProtectedData.Protect(d, Entropy, DataProtectionScope.CurrentUser)
+                                    : throw new PlatformNotSupportedException("DPAPI faqat Windows'da.");
+
+    private static byte[] DefaultUnprotect(byte[] d) =>
+        OperatingSystem.IsWindows() ? ProtectedData.Unprotect(d, Entropy, DataProtectionScope.CurrentUser)
+                                    : throw new PlatformNotSupportedException("DPAPI faqat Windows'da.");
+
+    public bool Exists => File.Exists(_path);
+    public bool IsUnlocked => _open;
+
+    public void Create() { _data.Clear(); _open = true; Save(); }
+
+    /// <summary>Boshqa mashina/foydalanuvchi yoki buzilgan fayl bo'lsa false.</summary>
+    public bool TryOpen()
+    {
+        try
+        {
+            var raw = File.ReadAllBytes(_path);
+            if (raw.Length <= 4 || !raw.AsSpan(0, 4).SequenceEqual(Magic)) return false;
+            var plain = _unprotect(raw[4..]);
+            _data.Clear();
+            foreach (var kv in JsonSerializer.Deserialize<Dictionary<string, string>>(plain) ?? []) _data[kv.Key] = kv.Value;
+            CryptographicOperations.ZeroMemory(plain);
+            _open = true;
+            return true;
+        }
+        catch (Exception e) when (e is CryptographicException or JsonException or IOException) { return false; }
+    }
+
+    public string? Get(string key) => _data.GetValueOrDefault(key);
+    public void Set(string key, string value) { Require(); _data[key] = value; Save(); }
+    public void Remove(string key) { Require(); if (_data.Remove(key)) Save(); }
+    public void Lock() { _data.Clear(); _open = false; }
+
+    private void Require() { if (!_open) throw new InvalidOperationException("Vault ochilmagan."); }
+
+    private void Save()
+    {
+        var plain = JsonSerializer.SerializeToUtf8Bytes(_data);
+        var prot = _protect(plain);
+        CryptographicOperations.ZeroMemory(plain);
+        var tmp = _path + ".tmp";
+        using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
+        {
+            fs.Write(Magic); fs.Write(prot); fs.Flush(true);
+        }
+        if (File.Exists(_path)) File.Replace(tmp, _path, null); else File.Move(tmp, _path);
+    }
+}

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.*" />
+    <PackageReference Include="QRCoder" Version="1.10.0" />
+    <ProjectReference Include="..\TgDisk.Infrastructure\TgDisk.Infrastructure.csproj" />
+    <ProjectReference Include="..\TgDisk.Mount\TgDisk.Mount.csproj" />
+    <ProjectReference Include="..\TgDisk.Updates\TgDisk.Updates.csproj" />
+  </ItemGroup>
+</Project>

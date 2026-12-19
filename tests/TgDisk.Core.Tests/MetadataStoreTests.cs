@@ -39,9 +39,9 @@ public class MetadataStoreTests : IDisposable
         var a = s.Create(Node.RootId, "A", NodeKind.Folder);
         var b = s.Create(a.Id, "B", NodeKind.Folder);
         s.Create(Node.RootId, "x", NodeKind.File);
-        Assert.Throws<IOException>(() => s.Create(Node.RootId, "X", NodeKind.File));
+        Assert.Throws<NameCollisionException>(() => s.Create(Node.RootId, "X", NodeKind.File));
         Assert.Throws<ArgumentException>(() => s.Create(Node.RootId, "a:b", NodeKind.File));
-        Assert.Throws<IOException>(() => s.Delete(a.Id));
+        Assert.Throws<FolderNotEmptyException>(() => s.Delete(a.Id));
         Assert.Throws<InvalidOperationException>(() => s.Rename(a.Id, b.Id, "A"));
     }
 

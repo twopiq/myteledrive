@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\TgDisk.Mount\TgDisk.Mount.csproj" />
+  </ItemGroup>
+</Project>

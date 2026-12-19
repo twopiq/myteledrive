@@ -85,3 +85,30 @@ public class UploadProgressTests
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
     }
 }
+
+public class UploadRetryTests
+{
+    /// <summary>Regressiya (Windows'da topilgan): vaqtinchalik xatodan keyin gateway oqimni yopadi — qayta urinish YANGI oqim bilan bo'lishi kerak.</summary>
+    [Fact]
+    public async Task Transient_failure_retries_with_fresh_stream_and_succeeds()
+    {
+        var tg = new TgDisk.Telegram.FakeTelegramGateway();
+        await tg.BeginLoginAsync("+1", default); await tg.SubmitLoginAsync("12345", default);
+        var dir = Path.Combine(Path.GetTempPath(), "rt-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var meta = new TgDisk.Core.Metadata.MetadataStore(Path.Combine(dir, "i"), Guid.NewGuid());
+            await using var e = new DriveEngine(meta, tg, await tg.EnsureChannelAsync("TgDisk", default), new BlockCache(Path.Combine(dir, "c"), 1 << 20),
+                Path.Combine(dir, "s"), Path.Combine(dir, "o.txt"), new EngineOptions(2 << 20, 0), new TgDisk.Telegram.FloodPolicy((_, _) => Task.CompletedTask));
+            var data = new byte[3 << 20]; new Random(1).NextBytes(data);
+            var n = e.CreateFile("a.bin");
+            await e.PrepareWriteAsync(n.Id, true); e.Write(n.Id, 0, data);
+            tg.TransientNext = 2;
+            await e.FlushAsync(n.Id);
+            var back = new byte[data.Length];
+            Assert.Equal(data.Length, await e.ReadAsync(n.Id, 0, back));
+            Assert.Equal(data, back);
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
+}

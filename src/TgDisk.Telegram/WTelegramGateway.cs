@@ -131,22 +131,28 @@ public sealed class WTelegramGateway : ITelegramGateway
             catch (RpcException e) { throw Map(e); }
         }, ct).ConfigureAwait(false);
 
+    /// <summary>
+    /// DIQQAT: bu yerda qayta urinish YO'Q. WTelegramClient yuklashdan keyin (xato bo'lsa ham) oqimni yopadi, shuning uchun
+    /// bir xil <paramref name="data"/> bilan qayta urinish "Cannot access a closed Stream" beradi. Vaqtinchalik xato va FLOOD_WAIT
+    /// domen xatolari sifatida chiqariladi; qayta urinishni chaqiruvchi har safar YANGI oqim yaratib bajaradi (DriveEngine, IndexSync).
+    /// </summary>
     public async Task<UploadedDoc> UploadStreamAsync(ChannelRef ch, Stream data, long? length, string fileName,
-        string caption, IProgress<long>? progress, CancellationToken ct) =>
-        await _policy.ExecuteAsync(async () =>
+        string caption, IProgress<long>? progress, CancellationToken ct)
+    {
+        try
         {
-            try
-            {
-                var file = await _client.UploadFileAsync(data, fileName,
-                    (transmitted, total) => { progress?.Report(transmitted); ct.ThrowIfCancellationRequested(); })
-                    .ConfigureAwait(false);
-                var msg = await _client.SendMediaAsync(Peer(ch), caption, file, "application/octet-stream").ConfigureAwait(false);
-                var doc = (msg.media as MessageMediaDocument)?.document as Document
-                    ?? throw new InvalidOperationException("Xabarda hujjat topilmadi.");
-                return new UploadedDoc(ch, msg.id, ToLoc(doc, ch, msg.id), doc.size);
-            }
-            catch (RpcException e) { throw Map(e); }
-        }, ct).ConfigureAwait(false);
+            var file = await _client.UploadFileAsync(data, fileName,
+                (transmitted, total) => { progress?.Report(transmitted); ct.ThrowIfCancellationRequested(); })
+                .ConfigureAwait(false);
+            var msg = await _client.SendMediaAsync(Peer(ch), caption, file, "application/octet-stream").ConfigureAwait(false);
+            var doc = (msg.media as MessageMediaDocument)?.document as Document
+                ?? throw new InvalidOperationException("Xabarda hujjat topilmadi.");
+            return new UploadedDoc(ch, msg.id, ToLoc(doc, ch, msg.id), doc.size);
+        }
+        catch (RpcException e) { throw Map(e); }
+        catch (Exception e) when (e is IOException or TimeoutException or System.Net.Sockets.SocketException or WTelegram.WTException)
+        { throw new TelegramTransientException(e.Message, e); }
+    }
 
     public async Task<int> ReadBlockAsync(DocLocation loc, long offset, Memory<byte> dest, CancellationToken ct)
     {

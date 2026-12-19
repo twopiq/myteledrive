@@ -105,7 +105,9 @@ public sealed class FakeTelegramGateway : ITelegramGateway
     public async Task<UploadedDoc> UploadStreamAsync(ChannelRef channel, Stream data, long? length, string fileName,
         string caption, IProgress<long>? progress, CancellationToken ct)
     {
-        RequireLogin(); Inject();
+        RequireLogin();
+        try { Inject(); }
+        catch { await data.DisposeAsync(); throw; } // WTelegramClient kabi: xatodan keyin oqim yopiladi
         long max = IsPremium ? 4_194_304_000L : 2_097_152_000L;
         using var ms = new MemoryStream();
         var buf = new byte[512 * 1024]; int n;

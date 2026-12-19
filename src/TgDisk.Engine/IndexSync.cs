@@ -59,6 +59,28 @@ public sealed class IndexSync(MetadataStore meta, ITelegramGateway tg, ChannelRe
 
     /// <summary>Joriy indeksni kanalga yuklaydi va pin qiladi; eski nusxani o'chiradi. Qaytadi: xabar ID.</summary>
     private readonly HashSet<int> _ownIds = [];
+    private Dictionary<Guid, string>? _prevNodes;
+
+    /// <summary>Diagnostika: indeks nima uchun qayta yuklanayotganini log'ga yozadi (qaysi tugunlar o'zgargan).</summary>
+    private void LogChanges(byte[] raw)
+    {
+        if (Log is null) return;
+        try
+        {
+            var cur = MetadataStore.ParseSnapshot(raw).ToDictionary(n => n.Id, n => $"{n.Name} [{n.Clock.WallTicks}.{n.Clock.Counter}] size={n.Size} del={n.Deleted}");
+            if (_prevNodes is null) Log($"Indeks yuklanmoqda: {cur.Count} ta tugun (birinchi marta).");
+            else
+            {
+                var diff = cur.Where(kv => !_prevNodes.TryGetValue(kv.Key, out var o) || o != kv.Value).Select(kv => kv.Value)
+                    .Concat(_prevNodes.Where(kv => !cur.ContainsKey(kv.Key)).Select(kv => "yo'qoldi: " + kv.Value)).ToList();
+                Log(diff.Count == 0
+                    ? "Indeks tugunlari o'zgarmagan (yuklash sababi: kalit/shifrlash sozlamasi yoki eski nusxalar)."
+                    : $"Indeks o'zgargan tugunlar ({diff.Count}): " + string.Join("; ", diff.Take(5)));
+            }
+            _prevNodes = cur;
+        }
+        catch (Exception e) { Log("Indeks diagnostikasi bajarilmadi: " + e.Message); }
+    }
 
     public async Task<int> PushAsync(CancellationToken ct = default)
     {
@@ -68,6 +90,7 @@ public sealed class IndexSync(MetadataStore meta, ITelegramGateway tg, ChannelRe
         string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(raw))
             + (Protector is null ? "|0|" : "|1|") + JsonSerializer.Serialize(Bundle);
         if (_lastPushed is { } already && hash == _lastHash && _stale.Count == 0) { Log?.Invoke("Indeks o'zgarmagan — qayta yuklanmadi."); return already; }
+        LogChanges(raw);
         var payload = Protector is null ? raw : Protector.Protect(raw);
         var cap = new IndexCaption(CaptionHeader.AppId, IndexCaption.IndexKind, 1, Dev, Protector is null ? 0 : 1,
             DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Bundle);

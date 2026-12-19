@@ -43,6 +43,7 @@ public partial class App : Application
 
         _log = new FileLog(paths.Logs);
         var config = AppConfigStore.LoadOrCreate(paths.Config);
+        Strings.Language = config.Language;
         Action<string> log = _log.Write;
         log($"TgDisk ishga tushdi. Ma'lumotlar: {paths.Root}{(paths.UsingFallback ? " (zaxira joy)" : "")}");
 

@@ -1,4 +1,5 @@
 using System.Windows;
+using TgDisk.Presentation;
 
 namespace TgDisk.App;
 
@@ -13,7 +14,7 @@ public partial class UnlockWindow : Window
         try
         {
             if (await _tryUnlock(Pw.Password)) { DialogResult = true; return; }
-            Err.Text = "Parol noto'g'ri."; Pw.Clear(); Pw.Focus();
+            Err.Text = Strings.WrongPassword; Pw.Clear(); Pw.Focus();
         }
         finally { Ok.IsEnabled = true; }
     }

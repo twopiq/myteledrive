@@ -14,7 +14,8 @@ Telegram'ni Windows diskiga aylantiruvchi portable C#/.NET 10 dastur (reja: Tele
 | 6 | ✅ | Shifrlash ulandi: segmentli AES-256-GCM yuklash/o'qish (tasodifiy `.bin` nomlar, caption'da nom yo'q), `KeyBundle` (Argon2id parol, parolni o'zgartirish, tiklash kaliti), shifrlangan indeks/jurnal (`IndexProtector`), `EncryptionWindow` |
 | 7 | ✅ | Ko'p qurilma sinxronlash: indeks snapshot'i kanalga yuklanadi (pin, shifrlangan), HLC bo'yicha birlashtirish (`MetadataStore.Merge`: LWW, tombstone, sikl/yetim/nom to'qnashuvi tuzatiladi), yangi qurilmada kalitni kanal bundle'idan parol bilan tiklash |
 | 8 | ✅ | Davriy fon sinxronlash (`SyncIntervalSeconds`, standart 300 s), kanalni inkremental skanerlash, WPF'da "Kalitni kanaldan tiklash" |
-| 9+ | ⏳ | Papka=kanal, zaxira rejimlar, QR, lokalizatsiya, nashr (single-file, imzo) |
+| 9 | ✅ | Lokalizatsiya uz/en/ru (`Strings`, `AppConfig.Language`; XAML'dagi statik yorliqlar hali o'zbekcha), portable nashr profili (`dotnet publish src/TgDisk.App -p:PublishProfile=portable-win-x64`, Windows'da tekshirilmagan) |
+| 10+ | ⏳ | Papka=kanal, zaxira rejimlar (WinFsp'siz), QR kirish, kod imzosi, loyiha litsenziyasi |
 
 ## Ishlatish
 

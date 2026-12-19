@@ -1,29 +1,107 @@
 namespace TgDisk.Presentation;
 
-/// <summary>Matnlar (hozircha o'zbekcha; Faza 4 da uz/en/ru lokalizatsiya).</summary>
+/// <summary>Matnlar: uz (standart) / en / ru. Til global (<see cref="Language"/>); testlar uchun oqimga xos <see cref="Override"/>.</summary>
 public static class Strings
 {
-    public const string Accept = "Qabul qilaman", Next = "Keyingi", SendCode = "Kod yuborish", Login = "Kirish", Finish = "Tayyor";
-    public const string PasswordTooShort = "Parol kamida 8 belgi bo'lishi kerak.";
-    public const string PasswordMismatch = "Parollar mos kelmadi.";
-    public const string BadApiId = "api_id musbat butun son bo'lishi kerak (my.telegram.org → API development tools).";
-    public const string BadApiHash = "api_hash 32 ta o'n oltilik belgidan iborat bo'lishi kerak.";
-    public const string BadPhone = "Telefon raqamini xalqaro formatda kiriting, masalan +998901234567.";
-    public const string BadCode = "Kod noto'g'ri.";
-    public const string CodeExpired = "Kod eskirgan, qaytadan so'rang.";
-    public const string BadPassword = "2FA paroli noto'g'ri.";
-    public const string FloodWait = "Telegram {0} soniya kutishni so'radi (FLOOD_WAIT). Keyinroq urinib ko'ring.";
+    public static readonly string[] Supported = ["uz", "en", "ru"];
 
-    public const string Disclaimer =
+    private static volatile string _language = "uz";
+    private static readonly AsyncLocal<string?> _override = new();
+
+    public static string Language
+    {
+        get => _override.Value ?? _language;
+        set => _language = Normalize(value);
+    }
+
+    /// <summary>Faqat joriy asinxron kontekst uchun tilni almashtiradi (parallel testlar bir-biriga halaqit bermaydi).</summary>
+    public static IDisposable Override(string lang)
+    {
+        var prev = _override.Value; _override.Value = Normalize(lang);
+        return new Restore(() => _override.Value = prev);
+    }
+
+    private sealed class Restore(Action a) : IDisposable { public void Dispose() => a(); }
+
+    public static string Normalize(string? lang) => lang is "en" or "ru" ? lang : "uz";
+
+    private static string T(string uz, string en, string ru) => Language switch { "en" => en, "ru" => ru, _ => uz };
+
+    public static string Accept => T("Qabul qilaman", "I accept", "Принимаю");
+    public static string Next => T("Keyingi", "Next", "Далее");
+    public static string SendCode => T("Kod yuborish", "Send code", "Отправить код");
+    public static string Login => T("Kirish", "Sign in", "Войти");
+    public static string Finish => T("Tayyor", "Done", "Готово");
+
+    public static string PasswordTooShort => T("Parol kamida 8 belgi bo'lishi kerak.", "The password must be at least 8 characters.", "Пароль должен быть не короче 8 символов.");
+    public static string PasswordMismatch => T("Parollar mos kelmadi.", "Passwords do not match.", "Пароли не совпадают.");
+    public static string BadApiId => T("api_id musbat butun son bo'lishi kerak (my.telegram.org → API development tools).",
+        "api_id must be a positive integer (my.telegram.org → API development tools).",
+        "api_id должен быть положительным целым числом (my.telegram.org → API development tools).");
+    public static string BadApiHash => T("api_hash 32 ta o'n oltilik belgidan iborat bo'lishi kerak.",
+        "api_hash must be 32 hexadecimal characters.", "api_hash должен состоять из 32 шестнадцатеричных символов.");
+    public static string BadPhone => T("Telefon raqamini xalqaro formatda kiriting, masalan +998901234567.",
+        "Enter the phone number in international format, e.g. +998901234567.", "Введите номер в международном формате, например +998901234567.");
+    public static string BadCode => T("Kod noto'g'ri.", "The code is incorrect.", "Неверный код.");
+    public static string CodeExpired => T("Kod eskirgan, qaytadan so'rang.", "The code has expired, request a new one.", "Код устарел, запросите новый.");
+    public static string BadPassword => T("2FA paroli noto'g'ri.", "The 2FA password is incorrect.", "Неверный пароль 2FA.");
+    public static string FloodWait => T("Telegram {0} soniya kutishni so'radi (FLOOD_WAIT). Keyinroq urinib ko'ring.",
+        "Telegram asked to wait {0} seconds (FLOOD_WAIT). Try again later.", "Telegram просит подождать {0} с (FLOOD_WAIT). Повторите позже.");
+
+    public static string Disclaimer => T(
         "TgDisk — norasmiy dastur, Telegram bilan bog'liq emas. Rasmiy bo'lmagan mijozlar Telegram tomonidan kuzatuvga olinadi; " +
         "ommaviy yuklash cheklov yoki bloklashga olib kelishi mumkin — alohida akkaunt ishlatish tavsiya etiladi.\n\n" +
         "Telegram zaxira nusxa xizmati emas: fayllarni FAQAT shu yerda saqlamang.\n\n" +
         "Dastur akkaunt parolingizni so'ramaydi — faqat Telegram kodi va (agar yoqilgan bo'lsa) 2FA paroli.\n\n" +
-        "Disk drayveri uchun WinFsp (GPLv3) ishlatiladi.";
+        "Disk drayveri uchun WinFsp (GPLv3) ishlatiladi.",
+        "TgDisk is an unofficial app and is not affiliated with Telegram. Unofficial clients are monitored by Telegram; " +
+        "bulk uploads may lead to limits or a ban — using a separate account is recommended.\n\n" +
+        "Telegram is not a backup service: do NOT keep files only here.\n\n" +
+        "The app never asks for your account password — only the Telegram code and (if enabled) the 2FA password.\n\n" +
+        "The disk driver uses WinFsp (GPLv3).",
+        "TgDisk — неофициальное приложение, не связано с Telegram. Неофициальные клиенты находятся под наблюдением Telegram; " +
+        "массовая загрузка может привести к ограничениям или блокировке — рекомендуется отдельный аккаунт.\n\n" +
+        "Telegram — не сервис резервного копирования: НЕ храните файлы только здесь.\n\n" +
+        "Приложение не запрашивает пароль аккаунта — только код Telegram и (если включён) пароль 2FA.\n\n" +
+        "Для драйвера диска используется WinFsp (GPLv3).");
 
-    public const string StateStarting = "Ishga tushmoqda…", StateNeedsUnlock = "Vaultni ochish kerak", StateNeedsLogin = "Kirish kerak",
-        StateNeedsWinFsp = "WinFsp o'rnatilmagan", StateConnecting = "Ulanmoqda…", StateMounted = "Disk ulangan",
-        StateStopping = "Uzilmoqda…", StateStopped = "To'xtatilgan", StateError = "Xato";
+    public static string StateStarting => T("Ishga tushmoqda…", "Starting…", "Запуск…");
+    public static string StateNeedsUnlock => T("Vaultni ochish kerak", "Vault must be unlocked", "Нужно разблокировать хранилище");
+    public static string StateNeedsLogin => T("Kirish kerak", "Sign-in required", "Требуется вход");
+    public static string StateNeedsWinFsp => T("WinFsp o'rnatilmagan", "WinFsp is not installed", "WinFsp не установлен");
+    public static string StateConnecting => T("Ulanmoqda…", "Connecting…", "Подключение…");
+    public static string StateMounted => T("Disk ulangan", "Drive mounted", "Диск подключён");
+    public static string StateStopping => T("Uzilmoqda…", "Disconnecting…", "Отключение…");
+    public static string StateStopped => T("To'xtatilgan", "Stopped", "Остановлено");
+    public static string StateError => T("Xato", "Error", "Ошибка");
 
-    public const string TrayOpen = "Ochish", TrayOpenDrive = "Diskni ochish", TraySync = "Hozir sinxronlash", TrayQuit = "Chiqish";
+    public static string TrayOpen => T("Ochish", "Open", "Открыть");
+    public static string TrayOpenDrive => T("Diskni ochish", "Open drive", "Открыть диск");
+    public static string TraySync => T("Hozir sinxronlash", "Sync now", "Синхронизировать");
+    public static string TrayQuit => T("Chiqish", "Quit", "Выход");
+    public static string Uploading(int n) => T($"{n} yuklanmoqda", $"{n} uploading", $"загружается: {n}");
+
+    // AppController xabarlari
+    public static string VaultForeignMachine => T("Vaultni bu kompyuterda ochib bo'lmadi (boshqa kompyuter yoki foydalanuvchi). Qayta kiring.",
+        "The vault cannot be opened on this computer (another computer or user). Sign in again.",
+        "Не удалось открыть хранилище на этом компьютере (другой компьютер или пользователь). Войдите заново.");
+    public static string WrongPassword => T("Parol noto'g'ri.", "Wrong password.", "Неверный пароль.");
+    public static string SessionExpired => T("Sessiya eskirgan, qayta kiring.", "The session has expired, sign in again.", "Сессия устарела, войдите заново.");
+    public static string WinFspMissing => T("WinFsp o'rnatilmagan.", "WinFsp is not installed.", "WinFsp не установлен.");
+    public static string WinFspOld => T("WinFsp versiyasi eskirgan (2.0+ kerak).", "WinFsp is too old (2.0+ required).", "Версия WinFsp устарела (нужна 2.0+).");
+    public static string RemoteIndexEncrypted => T("Boshqa qurilma indeksi shifrlangan: kalitni tiklang (parol yoki tiklash kaliti).",
+        "The other device's index is encrypted: restore the key (password or recovery key).",
+        "Индекс другого устройства зашифрован: восстановите ключ (пароль или ключ восстановления).");
+    public static string PendingUploadsLeft(int n) => T($"{n} ta fayl yuklanmagan; keyingi ishga tushirishda davom etadi.",
+        $"{n} file(s) not uploaded yet; will continue on next start.", $"Не загружено файлов: {n}; продолжится при следующем запуске.");
+
+    // Shifrlash oynasi
+    public static string EncPasswordShort => T("Parol kamida 8 belgi bo'lsin.", "Use at least 8 characters.", "Пароль не короче 8 символов.");
+    public static string EncEnabledNote => T("Yoqildi. Tiklash kalitini hoziroq yozib oling!", "Enabled. Write down the recovery key now!", "Включено. Запишите ключ восстановления сейчас!");
+    public static string EncWrongCurrent => T("Joriy parol noto'g'ri.", "The current password is wrong.", "Текущий пароль неверен.");
+    public static string EncChanged => T("Parol o'zgartirildi.", "Password changed.", "Пароль изменён.");
+    public static string EncKeyRestored => T("Kalit tiklandi. Sinxronlash bosilsa, fayllar ko'rinadi.", "Key restored. Press Sync to see your files.", "Ключ восстановлен. Нажмите «Синхронизировать», чтобы увидеть файлы.");
+    public static string EncRestoreFailed => T("Parol noto'g'ri yoki kanalda kalit topilmadi.", "Wrong password or no key found in the channel.", "Неверный пароль или ключ не найден в канале.");
+    public static string EncOn => T("Shifrlash yoqilgan ✔", "Encryption is on ✔", "Шифрование включено ✔");
+    public static string EncOff => T("Shifrlash o'chiq", "Encryption is off", "Шифрование выключено");
 }

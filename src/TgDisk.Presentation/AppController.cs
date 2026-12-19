@@ -62,7 +62,7 @@ public sealed class AppController : ObservableObject
                 _vault = _env.OpenMachineVault();
                 if (_vault is null)
                 {
-                    Message = "Vaultni bu kompyuterda ochib bo'lmadi (boshqa kompyuter yoki foydalanuvchi). Qayta kiring.";
+                    Message = Strings.VaultForeignMachine;
                     State = AppState.NeedsLogin; return;
                 }
                 await StartAsync(ct).ConfigureAwait(false); return;
@@ -72,7 +72,7 @@ public sealed class AppController : ObservableObject
     public async Task<bool> TryUnlockAsync(string password, CancellationToken ct = default)
     {
         var v = _env.OpenPortableVault(password);
-        if (v is null) { Message = "Parol noto'g'ri."; return false; }
+        if (v is null) { Message = Strings.WrongPassword; return false; }
         _vault = v; Message = null;
         await StartAsync(ct).ConfigureAwait(false);
         return true;
@@ -99,7 +99,7 @@ public sealed class AppController : ObservableObject
             if (auth != AuthState.LoggedIn)
             {
                 await _gateway.DisposeAsync().ConfigureAwait(false); _gateway = null;
-                Message = "Sessiya eskirgan, qayta kiring.";
+                Message = Strings.SessionExpired;
                 State = AppState.NeedsLogin; return;
             }
             await MountAsync(ct).ConfigureAwait(false);
@@ -114,7 +114,7 @@ public sealed class AppController : ObservableObject
             var winfsp = _hosts.DetectWinFsp();
             if (winfsp is not { IsSupported: true })
             {
-                Message = winfsp is null ? "WinFsp o'rnatilmagan." : "WinFsp versiyasi eskirgan (2.0+ kerak).";
+                Message = winfsp is null ? Strings.WinFspMissing : Strings.WinFspOld;
                 State = AppState.NeedsWinFsp; return;
             }
             State = AppState.Connecting;
@@ -281,7 +281,7 @@ public sealed class AppController : ObservableObject
         if (_sync is null) return new PullResult(0, 0, 0);
         var res = await _sync.PullAsync(ct).ConfigureAwait(false);
         await _sync.PushAsync(ct).ConfigureAwait(false);
-        if (res.Skipped > 0) Message = "Boshqa qurilma indeksi shifrlangan: kalitni tiklang (parol yoki tiklash kaliti).";
+        if (res.Skipped > 0) Message = Strings.RemoteIndexEncrypted;
         return res;
     }
 
@@ -312,7 +312,7 @@ public sealed class AppController : ObservableObject
             if (_engine is not null)
             {
                 try { await _engine.RunOutboxAsync().ConfigureAwait(false); } catch (Exception e) { _log("Chiqishda yuklash xatosi: " + e.Message); }
-                if (_engine.PendingUploads > 0) Message = $"{_engine.PendingUploads} ta fayl yuklanmagan; keyingi ishga tushirishda davom etadi.";
+                if (_engine.PendingUploads > 0) Message = Strings.PendingUploadsLeft(_engine.PendingUploads);
                 await _engine.DisposeAsync().ConfigureAwait(false);
             }
             _fs?.Dispose(); _meta?.Dispose();

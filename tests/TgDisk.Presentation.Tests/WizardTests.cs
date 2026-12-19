@@ -6,6 +6,8 @@ namespace TgDisk.Presentation.Tests;
 
 public class WizardTests
 {
+    private static string Expected(string key) => (string)typeof(Strings).GetProperty(key)!.GetValue(null)!;
+
     private static async Task Next(LoginWizardViewModel w) { await w.NextCommand.ExecuteAsync(null); }
 
     private static async Task<LoginWizardViewModel> ToApiKeys(Sandbox sb, bool portable = false)
@@ -80,9 +82,9 @@ public class WizardTests
     }
 
     [Theory]
-    [InlineData("short", "short", Strings.PasswordTooShort)]
-    [InlineData("kamida-8-belgi", "boshqa-parol-1", Strings.PasswordMismatch)]
-    public async Task PortableVault_PasswordValidation(string p1, string p2, string expected)
+    [InlineData("short", "short", "PasswordTooShort")]
+    [InlineData("kamida-8-belgi", "boshqa-parol-1", "PasswordMismatch")]
+    public async Task PortableVault_PasswordValidation(string p1, string p2, string key)
     {
         using var sb = new Sandbox();
         var w = new LoginWizardViewModel(sb.Env) { Accepted = true, PortableVault = true };
@@ -90,22 +92,22 @@ public class WizardTests
         w.VaultPassword = p1; w.VaultPasswordRepeat = p2;
         await Next(w);
         Assert.Equal(WizardStep.VaultMode, w.Step);
-        Assert.Equal(expected, w.Error);
+        Assert.Equal(Expected(key), w.Error);
         Assert.False(File.Exists(sb.Paths.Vault));       // vault yaratilmadi
     }
 
     [Theory]
-    [InlineData("0", "0123456789abcdef0123456789abcdef", Strings.BadApiId)]
-    [InlineData("abc", "0123456789abcdef0123456789abcdef", Strings.BadApiId)]
-    [InlineData("123", "tooshort", Strings.BadApiHash)]
-    [InlineData("123", "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", Strings.BadApiHash)]
-    public async Task ApiKeyValidation(string id, string hash, string expected)
+    [InlineData("0", "0123456789abcdef0123456789abcdef", "BadApiId")]
+    [InlineData("abc", "0123456789abcdef0123456789abcdef", "BadApiId")]
+    [InlineData("123", "tooshort", "BadApiHash")]
+    [InlineData("123", "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", "BadApiHash")]
+    public async Task ApiKeyValidation(string id, string hash, string key)
     {
         using var sb = new Sandbox();
         var w = await ToApiKeys(sb);
         w.ApiId = id; w.ApiHash = hash; await Next(w);
         Assert.Equal(WizardStep.ApiKeys, w.Step);
-        Assert.Equal(expected, w.Error);
+        Assert.Equal(Expected(key), w.Error);
     }
 
     [Theory]

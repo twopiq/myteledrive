@@ -25,7 +25,7 @@ public static class TrayMenuModel
             AppState.Connecting => Strings.StateConnecting, AppState.Mounted => Strings.StateMounted,
             AppState.Stopping => Strings.StateStopping, AppState.Stopped => Strings.StateStopped, _ => Strings.StateError,
         };
-        var text = pendingUploads > 0 ? $"TgDisk — {s} ({pendingUploads} yuklanmoqda)" : $"TgDisk — {s}";
+        var text = pendingUploads > 0 ? $"TgDisk — {s} ({Strings.Uploading(pendingUploads)})" : $"TgDisk — {s}";
         return text.Length <= 63 ? text : text[..63]; // NotifyIcon.Text chegarasi
     }
 }

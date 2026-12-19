@@ -36,7 +36,7 @@ public partial class MainWindow : Window
             _ => Colors.Gray,
         });
         var pending = _c.PendingUploads;
-        Info.Text = (s == AppState.Mounted ? $"Disk: {_c.DrivePath}" + (pending > 0 ? $"   •   {pending} ta fayl yuklanmoqda" : "") : "")
+        Info.Text = (s == AppState.Mounted ? $"Disk: {_c.DrivePath}" + (pending > 0 ? $"   •   {Strings.Uploading(pending)}" : "") : "")
                     + (_c.Message is { } m ? (s == AppState.Mounted ? "\n" : "") + m : "");
         Notice.Visibility = s == AppState.Mounted ? Visibility.Visible : Visibility.Collapsed;
         bool winfsp = s == AppState.NeedsWinFsp;

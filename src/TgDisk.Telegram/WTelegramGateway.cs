@@ -25,6 +25,10 @@ public sealed class WTelegramGateway : ITelegramGateway
             "api_id" => creds.ApiId.ToString(),
             "api_hash" => creds.ApiHash,
             "phone_number" => _phone,
+            // MUHIM: sessiya tiklanganda WTelegramClient joriy foydalanuvchini "user_id" yoki telefon bilan solishtiradi, mos kelmasa
+            // sessiyani LOGOUT qiladi. QR bilan kirganda telefon yo'q ("qr" belgisi) — natijada har safar qayta ishga tushganda
+            // sessiya serverda o'chirilar edi. "-1" = "har qanday foydalanuvchi qabul" (sessiya baribir shu akkauntga tegishli).
+            "user_id" => "-1",
             "password" => OnPasswordRequested(),
             _ => null,
         }, sessionStore)

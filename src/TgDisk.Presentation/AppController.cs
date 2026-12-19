@@ -25,6 +25,7 @@ public sealed class AppController : ObservableObject
     private ITelegramGateway? _gateway;
     private MetadataStore? _meta;
     private DriveEngine? _engine;
+    private IndexSync? _sync;
     private DriveFileSystem? _fs;
     private IVirtualDriveHost? _host;
 
@@ -126,6 +127,11 @@ public sealed class AppController : ObservableObject
             _engine = new DriveEngine(_meta, _gateway, channel, cache, _paths.Staging,
                 Path.Combine(_paths.AccountDir(AccountId), "outbox.txt"), opts);
             if (master is not null) _engine.Crypto = new EngineCrypto(master, _vault!.Get(KeyEncryptNew) != "0");
+            _sync = new IndexSync(_meta, _gateway, channel, Config.DeviceId, new FloodPolicy())
+            {
+                Protector = master is null ? null : new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master)),
+                Bundle = KeyBundle.FromJson(_vault!.Get(KeyBundleName)),
+            };
             _fs = new DriveFileSystem(_engine, TimeSpan.FromSeconds(Config.FlushDelaySeconds), _log);
             await _engine.RunOutboxAsync(ct).ConfigureAwait(false); // oldingi sessiyadan qolgan yuklashlar
 
@@ -160,7 +166,9 @@ public sealed class AppController : ObservableObject
         _vault!.Set(KeyMaster, Convert.ToBase64String(master));
         _vault.Set(KeyEncryptNew, encryptNew ? "1" : "0");
         if (_engine is not null) _engine.Crypto = new EngineCrypto(master, encryptNew);
-        _meta?.SetProtector(new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master)));
+        var prot = new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master));
+        _meta?.SetProtector(prot);
+        if (_sync is not null) { _sync.Protector = prot; _sync.Bundle = KeyBundle.FromJson(_vault.Get(KeyBundleName)); }
     }
 
     /// <summary>Shifrlashni yoqadi. Qaytadi: tiklash kaliti (foydalanuvchiga FAQAT bir marta ko'rsatiladi/yozib qo'yiladi).</summary>
@@ -189,7 +197,7 @@ public sealed class AppController : ObservableObject
     {
         var bundle = KeyBundle.FromJson(_vault?.Get(KeyBundleName));
         if (bundle is null || string.IsNullOrEmpty(newPassword)) return false;
-        try { _vault!.Set(KeyBundleName, bundle.Rewrap(oldPassword, newPassword).ToJson()); }
+        try { var nb = bundle.Rewrap(oldPassword, newPassword); _vault!.Set(KeyBundleName, nb.ToJson()); if (_sync is not null) _sync.Bundle = nb; }
         catch (System.Security.Cryptography.CryptographicException) { return false; }
         return true;
     }
@@ -228,8 +236,39 @@ public sealed class AppController : ObservableObject
     public async Task SyncNowAsync(CancellationToken ct = default)
     {
         if (_fs is null || _engine is null) return;
-        try { await _fs.FlushAllAsync().ConfigureAwait(false); await _engine.RunOutboxAsync(ct).ConfigureAwait(false); Message = null; }
+        try
+        {
+            await _fs.FlushAllAsync().ConfigureAwait(false);
+            await _engine.RunOutboxAsync(ct).ConfigureAwait(false);
+            Message = null;
+            await SyncIndexAsync(ct).ConfigureAwait(false);
+        }
         catch (Exception e) when (e is not OperationCanceledException) { Message = LogRedactor.Redact(e.Message); _log("Sinxronlash xatosi: " + Message); }
+    }
+
+    /// <summary>Indeksni boshqa qurilmalar bilan sinxronlaydi: avval ularnikini oladi, keyin o'zinikini kanalga qo'yadi.</summary>
+    public async Task<PullResult> SyncIndexAsync(CancellationToken ct = default)
+    {
+        if (_sync is null) return new PullResult(0, 0, 0);
+        var res = await _sync.PullAsync(ct).ConfigureAwait(false);
+        await _sync.PushAsync(ct).ConfigureAwait(false);
+        if (res.Skipped > 0) Message = "Boshqa qurilma indeksi shifrlangan: kalitni tiklang (parol yoki tiklash kaliti).";
+        return res;
+    }
+
+    /// <summary>Yangi qurilmada: kanaldagi kalit bundle'ini parol bilan ochadi va shifrlashni shu qurilmada yoqadi. Parol noto'g'ri yoki bundle yo'q bo'lsa false.</summary>
+    public async Task<bool> RestoreKeyFromChannelAsync(string password, CancellationToken ct = default)
+    {
+        if (_sync is null || _vault is null) return false;
+        var bundle = await _sync.FetchKeyBundleAsync(ct).ConfigureAwait(false);
+        if (bundle is null) return false;
+        byte[] master;
+        try { master = bundle.Unwrap(password); }
+        catch (System.Security.Cryptography.CryptographicException) { return false; }
+        _vault.Set(KeyBundleName, bundle.ToJson());
+        ApplyMasterKey(master, true);
+        Message = null;
+        return true;
     }
 
     /// <summary>Xavfsiz uzish: avval kutayotgan yuklashlar, keyin disk, keyin sessiya.</summary>

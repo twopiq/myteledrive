@@ -218,19 +218,81 @@ public sealed class MetadataStore : IDisposable
         _journal.Flush(true);
     }
 
+    /// <summary>Barcha tugunlar (o'chirilganlar — tombstone sifatida) gzip'langan JSON ko'rinishida; qurilmalar o'rtasida almashish uchun.</summary>
+    public byte[] ExportSnapshot()
+    {
+        lock (_gate)
+        {
+            using var ms = new MemoryStream();
+            using (var gz = new GZipStream(ms, CompressionLevel.Fastest, leaveOpen: true))
+                JsonSerializer.Serialize(gz, _nodes.Values.ToList(), Json);
+            return ms.ToArray();
+        }
+    }
+
+    public static IReadOnlyList<Node> ParseSnapshot(byte[] gzJson)
+    {
+        using var gz = new GZipStream(new MemoryStream(gzJson), CompressionMode.Decompress);
+        return JsonSerializer.Deserialize<List<Node>>(gz, Json) ?? [];
+    }
+
+    /// <summary>
+    /// Boshqa qurilma indeksini birlashtiradi: har bir tugun bo'yicha HLC katta bo'lgan yutadi (last-writer-wins).
+    /// Keyin tuzilma tuzatiladi: yo'qolgan/o'chirilgan ota → ildiz, sikl → ildiz, nom to'qnashuvi → "(conflict xxxx)".
+    /// Qaytadi: qo'llangan tugunlar soni.
+    /// </summary>
+    public int Merge(IEnumerable<Node> remote)
+    {
+        lock (_gate)
+        {
+            var changed = new List<Guid>();
+            foreach (var r in remote.Where(n => n.Id != Node.RootId).OrderBy(n => n.Clock))
+            {
+                _clock = _clock.Receive(r.Clock, _now());
+                if (_nodes.TryGetValue(r.Id, out var local) && r.Clock.CompareTo(local.Clock) <= 0) continue;
+                Apply(r); changed.Add(r.Id);
+            }
+            var set = changed.ToHashSet();
+            var orphans = _nodes.Values.Where(x => !x.Deleted && x.Id != Node.RootId && set.Contains(x.ParentId)).Select(x => x.Id);
+            foreach (var id in changed.Concat(orphans).Distinct().ToList()) FixStructure(id);
+            return changed.Count;
+        }
+    }
+
+    private void FixStructure(Guid id)
+    {
+        var n = _nodes[id];
+        if (n.Deleted) return;
+        bool badParent = !_nodes.TryGetValue(n.ParentId, out var p) || p.Deleted || p.Kind != NodeKind.Folder || HasCycle(n);
+        if (badParent) n = Update(n with { ParentId = Node.RootId });
+        if (_nodes.Values.Any(x => x.Id != n.Id && x.ParentId == n.ParentId && !x.Deleted && x.Id != Node.RootId &&
+                                   string.Equals(x.Name, n.Name, StringComparison.OrdinalIgnoreCase)))
+        {
+            string ext = Path.GetExtension(n.Name), stem = n.Name[..^ext.Length];
+            string name = $"{stem} (conflict {n.Id.ToString("N")[..4]}){ext}";
+            Update(n with { Name = name });
+        }
+    }
+
+    private bool HasCycle(Node n)
+    {
+        var seen = new HashSet<Guid> { n.Id };
+        var cur = n.ParentId;
+        while (cur != Node.RootId)
+        {
+            if (!seen.Add(cur) || !_nodes.TryGetValue(cur, out var c)) return !_nodes.ContainsKey(cur) ? false : true;
+            cur = c.ParentId;
+        }
+        return false;
+    }
+
     /// <summary>Snapshot'ni atomik yozadi va jurnalni qisqartiradi.</summary>
     public void WriteSnapshot()
     {
         lock (_gate)
         {
             var tmp = _snapshotPath + ".tmp";
-            byte[] gzBytes;
-            using (var ms = new MemoryStream())
-            {
-                using (var gz = new GZipStream(ms, CompressionLevel.Fastest, leaveOpen: true))
-                    JsonSerializer.Serialize(gz, _nodes.Values.ToList(), Json);
-                gzBytes = ms.ToArray();
-            }
+            byte[] gzBytes = ExportSnapshot();
             using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 if (_protector is not null) { fs.Write(SnapMagic); fs.Write(_protector.Protect(gzBytes)); }

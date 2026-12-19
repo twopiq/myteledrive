@@ -86,3 +86,46 @@ public class EncryptionControllerTests
         Assert.Null(c.ShowRecoveryKey("a"));
     }
 }
+
+public class SyncControllerTests
+{
+    [Fact]
+    public async Task SyncNow_PushesIndexToChannel()
+    {
+        using var sb = new Sandbox();
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        var c = sb.Controller();
+        await c.InitializeAsync();
+        Assert.Equal(AppState.Mounted, c.State);
+        await c.SyncNowAsync();
+        var ch = await sb.Env.Tg.EnsureChannelAsync(sb.Config.ControlChannelTitle, default);
+        Assert.NotNull(sb.Env.Tg.PinnedMessage(ch));
+        Assert.Equal(0, (await c.SyncIndexAsync()).Merged);
+    }
+
+    [Fact]
+    public async Task RestoreKeyFromChannel_WithoutBundle_ReturnsFalse()
+    {
+        using var sb = new Sandbox();
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        var c = sb.Controller();
+        await c.InitializeAsync();
+        Assert.False(await c.RestoreKeyFromChannelAsync("x"));
+    }
+
+    [Fact]
+    public async Task RestoreKeyFromChannel_AfterEnableOnAnotherDevice_Works()
+    {
+        using var sb = new Sandbox();
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        var c = sb.Controller();
+        c.KdfParams = new TgDisk.Core.Crypto.Argon2Params(1024, 1, 1);
+        await c.InitializeAsync();
+        var rk = c.EnableEncryption("parol");
+        await c.SyncNowAsync();
+        Assert.NotNull(rk);
+        Assert.False(await c.RestoreKeyFromChannelAsync("noto'g'ri"));
+        Assert.True(await c.RestoreKeyFromChannelAsync("parol"));
+        Assert.Equal(rk, c.ShowRecoveryKey("parol"));
+    }
+}

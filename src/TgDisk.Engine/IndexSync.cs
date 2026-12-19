@@ -1,0 +1,132 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using TgDisk.Core.Crypto;
+using TgDisk.Core.Metadata;
+using TgDisk.Telegram;
+
+namespace TgDisk.Engine;
+
+/// <summary>Kanal ichidagi indeks xabarining sarlavhasi. Shifrlash yoqilgan bo'lsa Kb — parol bilan o'ralgan kalit (yangi qurilma uchun).</summary>
+public sealed record IndexCaption(
+    [property: JsonPropertyName("app")] string App,
+    [property: JsonPropertyName("kind")] string Kind,
+    [property: JsonPropertyName("v")] int V,
+    [property: JsonPropertyName("dev")] string Dev,
+    [property: JsonPropertyName("enc")] int Enc,
+    [property: JsonPropertyName("ts")] long Ts,
+    [property: JsonPropertyName("kb")] KeyBundle? Kb)
+{
+    public const string IndexKind = "index";
+
+    public static IndexCaption? TryParse(string? caption)
+    {
+        if (string.IsNullOrEmpty(caption) || caption[0] != '{') return null;
+        try
+        {
+            var c = JsonSerializer.Deserialize<IndexCaption>(caption);
+            return c is { App: CaptionHeader.AppId, Kind: IndexKind } ? c : null;
+        }
+        catch (JsonException) { return null; }
+    }
+}
+
+public sealed record PullResult(int Merged, int DevicesRead, int Skipped);
+
+/// <summary>
+/// Ko'p qurilma sinxronlash: har qurilma o'z indeks snapshot'ini kanalga yuklaydi (pin qilinadi), boshqalarni o'qib HLC bo'yicha birlashtiradi.
+/// Shuningdek, qurilma yo'qolganda yoki qayta o'rnatilganda indeks kanaldan tiklanadi.
+/// </summary>
+public sealed class IndexSync(MetadataStore meta, ITelegramGateway tg, ChannelRef channel, Guid deviceId, FloodPolicy? policy = null)
+{
+    private readonly FloodPolicy _policy = policy ?? new FloodPolicy();
+    private readonly Dictionary<string, int> _seen = new();
+    private int? _lastPushed;
+
+    /// <summary>Indeks shifrlanadigan bo'lsa (kalit mavjud) — o'rnatiladi; kalit bundle'i ham yuboriladi.</summary>
+    public IIndexProtector? Protector { get; set; }
+    public KeyBundle? Bundle { get; set; }
+
+    private string Dev => deviceId.ToString("N");
+
+    /// <summary>Joriy indeksni kanalga yuklaydi va pin qiladi; eski nusxani o'chiradi. Qaytadi: xabar ID.</summary>
+    public async Task<int> PushAsync(CancellationToken ct = default)
+    {
+        var raw = meta.ExportSnapshot();
+        var payload = Protector is null ? raw : Protector.Protect(raw);
+        var cap = new IndexCaption(CaptionHeader.AppId, IndexCaption.IndexKind, 1, Dev, Protector is null ? 0 : 1,
+            DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Bundle);
+        var json = JsonSerializer.Serialize(cap);
+        var up = await _policy.ExecuteAsync(async () =>
+        {
+            using var ms = new MemoryStream(payload, writable: false);
+            return await tg.UploadStreamAsync(channel, ms, payload.Length, "tgdisk-index.bin", json, null, ct).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+        await _policy.ExecuteAsync(() => tg.PinAsync(channel, up.MessageId, ct), ct).ConfigureAwait(false);
+
+        var stale = new List<int>();
+        if (_lastPushed is { } last) stale.Add(last);
+        else
+            await foreach (var m in tg.ReadHistoryAsync(channel, 0, ct).ConfigureAwait(false))
+                if (m.Id < up.MessageId && IndexCaption.TryParse(m.Caption) is { } c && c.Dev == Dev) stale.Add(m.Id);
+        if (stale.Count > 0)
+            try { await tg.DeleteMessagesAsync(channel, stale, CancellationToken.None).ConfigureAwait(false); } catch (Exception) { /* keyingi pushda */ }
+        _lastPushed = up.MessageId;
+        return up.MessageId;
+    }
+
+    /// <summary>Boshqa qurilmalarning eng yangi indekslarini o'qib birlashtiradi. Kalit yo'q bo'lsa shifrlangan indekslar o'tkazib yuboriladi.</summary>
+    public async Task<PullResult> PullAsync(CancellationToken ct = default)
+    {
+        var latest = await LatestIndexMessagesAsync(ct).ConfigureAwait(false);
+        int merged = 0, read = 0, skipped = 0;
+        foreach (var (dev, (msg, cap)) in latest)
+        {
+            if (dev == Dev) continue;
+            if (_seen.TryGetValue(dev, out var seen) && seen >= msg.Id) continue;
+            if (cap.Enc == 1 && Protector is null) { skipped++; continue; }
+            var data = await DownloadAsync(msg.Document!, ct).ConfigureAwait(false);
+            IReadOnlyList<Core.Models.Node> nodes;
+            try
+            {
+                if (cap.Enc == 1) data = Protector!.Unprotect(data);
+                nodes = MetadataStore.ParseSnapshot(data);
+            }
+            catch (System.Security.Cryptography.CryptographicException) { skipped++; continue; } // boshqa kalit
+            merged += meta.Merge(nodes);
+            _seen[dev] = msg.Id; read++;
+        }
+        return new PullResult(merged, read, skipped);
+    }
+
+    /// <summary>Kanaldagi eng yangi indeksdan kalit bundle'ini oladi (yangi qurilmada parol bilan ochish uchun). Yo'q bo'lsa null.</summary>
+    public async Task<KeyBundle?> FetchKeyBundleAsync(CancellationToken ct = default)
+    {
+        var latest = await LatestIndexMessagesAsync(ct).ConfigureAwait(false);
+        return latest.Values.Where(v => v.Cap.Kb is not null).OrderByDescending(v => v.Msg.Id).Select(v => v.Cap.Kb).FirstOrDefault();
+    }
+
+    private async Task<Dictionary<string, (ChannelMessage Msg, IndexCaption Cap)>> LatestIndexMessagesAsync(CancellationToken ct)
+    {
+        var map = new Dictionary<string, (ChannelMessage, IndexCaption)>();
+        await foreach (var m in tg.ReadHistoryAsync(channel, 0, ct).ConfigureAwait(false))
+        {
+            if (m.Document is null || IndexCaption.TryParse(m.Caption) is not { } c) continue;
+            if (!map.TryGetValue(c.Dev, out var cur) || cur.Item1.Id < m.Id) map[c.Dev] = (m, c);
+        }
+        return map;
+    }
+
+    private async Task<byte[]> DownloadAsync(DocLocation loc, CancellationToken ct)
+    {
+        var buf = new byte[loc.Size];
+        const int Block = 1 << 20;
+        for (long off = 0; off < loc.Size; off += Block)
+        {
+            int want = (int)Math.Min(Block, loc.Size - off);
+            long o = off;
+            int got = await _policy.ExecuteAsync(() => tg.ReadBlockAsync(loc, o, buf.AsMemory((int)o, want), ct), ct).ConfigureAwait(false);
+            if (got != want) throw new IOException("Indeks to'liq yuklanmadi.");
+        }
+        return buf;
+    }
+}

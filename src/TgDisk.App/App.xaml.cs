@@ -60,7 +60,14 @@ public partial class App : Application
         _controller.StateChanged += st => Dispatcher.BeginInvoke(() => OnState(st, env));
 
         var ui = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        ui.Tick += (_, _) => { if (_controller.PendingUploads > 0 || _controller.UploadProgress is not null) { _tray?.Refresh(); if (_main is { IsVisible: true }) _main.Update(); } };
+        bool wasBusy = false;
+        ui.Tick += (_, _) =>
+        {
+            bool busy = _controller.PendingUploads > 0 || _controller.UploadProgress is not null;
+            // yuklash tugagan zahoti ham bir marta yangilaymiz, aks holda oyna "99%, 1 soniya qoldi" holatida qotib qoladi
+            if (busy || wasBusy) { _tray?.Refresh(); if (_main is { IsVisible: true }) _main.Update(); }
+            wasBusy = busy;
+        };
         ui.Start();
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromHours(24) };
         timer.Tick += async (_, _) => await _controller.CheckForUpdateAsync();

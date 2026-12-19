@@ -60,6 +60,23 @@ public class IndexSyncTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Push_is_not_skipped_when_key_bundle_changes()
+    {
+        await InitAsync();
+        var a = Device("a");
+        await PutAsync(a.Eng, @"\x.bin", RandomSource());
+        await a.Sync.PushAsync();
+        var fetched0 = await a.Sync.FetchKeyBundleAsync();
+        Assert.Null(fetched0);
+        a.Sync.Bundle = KeyBundle.Wrap("parol", RandomNumberGenerator.GetBytes(32), new Argon2Params(1024, 1, 1));
+        await a.Sync.PushAsync(); // indeks mazmuni bir xil, lekin kalit bundle'i yangi
+        var b = Device("b");
+        Assert.NotNull(await b.Sync.FetchKeyBundleAsync());
+    }
+
+    private static byte[] RandomSource() => RandomNumberGenerator.GetBytes(1000);
+
+    [Fact]
     public async Task SkipNode_keeps_excluded_files_out_of_index()
     {
         await InitAsync();

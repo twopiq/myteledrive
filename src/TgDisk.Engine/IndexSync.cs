@@ -62,7 +62,9 @@ public sealed class IndexSync(MetadataStore meta, ITelegramGateway tg, ChannelRe
     {
         var raw = meta.ExportSnapshot(SkipNode);
         // indeks o'zgarmagan bo'lsa qayta yuklamaymiz (aks holda har sinxronlashda yangi .bin xabari va eski nusxalar to'planadi)
-        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(raw));
+        // shifrlash yoqilishi / kalit bundle'i o'zgarishi ham yangi yuklashni talab qiladi (indeks mazmuni o'zgarmasa ham)
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(raw))
+            + (Protector is null ? "|0|" : "|1|") + JsonSerializer.Serialize(Bundle);
         if (_lastPushed is { } already && hash == _lastHash && _stale.Count == 0) return already;
         var payload = Protector is null ? raw : Protector.Protect(raw);
         var cap = new IndexCaption(CaptionHeader.AppId, IndexCaption.IndexKind, 1, Dev, Protector is null ? 0 : 1,

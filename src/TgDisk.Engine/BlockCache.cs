@@ -68,6 +68,16 @@ public sealed class BlockCache
         }
     }
 
+    /// <summary>Bitta hujjatning barcha keshlangan bloklarini o'chiradi (fayl to'liq o'qilgach joy bo'shatish uchun).</summary>
+    public void RemoveDocument(long docId)
+    {
+        lock (_gate)
+        {
+            foreach (var n in _map.Where(kv => kv.Key.Doc == docId).Select(kv => kv.Value).ToList()) Remove(n);
+            try { var d = Path.Combine(_dir, docId.ToString()); if (Directory.Exists(d) && !Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d); } catch (IOException) { }
+        }
+    }
+
     public void Clear() { lock (_gate) foreach (var n in _map.Values.ToList()) Remove(n); }
 
     private void Evict(long incoming)

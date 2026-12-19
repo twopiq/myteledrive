@@ -103,6 +103,40 @@ public sealed class MetadataStore : IDisposable
         }
     }
 
+    /// <summary>Tugun (o'chirilgan tombstone ham) mavjudmi.</summary>
+    public bool ExistsIncludingDeleted(Guid id) { lock (_gate) return _nodes.ContainsKey(id); }
+
+    /// <summary>Berilgan ID bilan papka yaratadi (mavjud bo'lsa o'tkazib yuboradi). ID barqaror bo'lgani uchun qurilmalar o'rtasida takrorlanmaydi.</summary>
+    public Node EnsureFolderWithId(Guid id, Guid parentId, string name)
+    {
+        lock (_gate)
+        {
+            if (_nodes.TryGetValue(id, out var existing)) return existing;
+            Require(parentId);
+            var now = _now();
+            _clock = _clock.Tick(now);
+            var node = new Node(id, parentId, name, NodeKind.Folder, 0, now, now, FileAttributes.Directory, null, null, false, _clock);
+            Apply(node);
+            FixStructure(id); // nom to'qnashsa "(conflict ...)" qo'shiladi
+            return _nodes[id];
+        }
+    }
+
+    /// <summary>Tashqaridan (masalan, kanalga forward qilingan) fayl tugunini kontent bilan qo'shadi. ID mavjud bo'lsa (hatto o'chirilgan bo'lsa ham) hech narsa qilmaydi.</summary>
+    public Node? ImportFile(Guid id, Guid parentId, string name, long size, DateTimeOffset date, FileVersion version)
+    {
+        lock (_gate)
+        {
+            if (_nodes.ContainsKey(id)) return null;
+            Require(parentId);
+            _clock = _clock.Tick(_now());
+            var node = new Node(id, parentId, name, NodeKind.File, size, date, date, FileAttributes.Normal, null, version, false, _clock);
+            Apply(node);
+            FixStructure(id);
+            return _nodes[id];
+        }
+    }
+
     /// <summary>Yangi versiya o'rnatiladi (fayl yuklangandan keyin).</summary>
     public Node SetContent(Guid id, FileVersion version, long size)
     {

@@ -11,7 +11,9 @@ namespace TgDisk.Engine;
 public sealed record EngineOptions(
     long ChunkSize = ChunkPlanner.DefaultChunk,
     int ReadAheadBlocks = 8,
-    int SequentialThreshold = 3);
+    int SequentialThreshold = 3,
+    /// <summary>Fayl boshidan oxirigacha ketma-ket to'liq o'qilgach (masalan, nusxalash tugagach) uning keshdagi bloklarini o'chiradi.</summary>
+    bool EvictCacheAfterFullRead = true);
 
 /// <summary>
 /// Virtual disk dvigateli: metadata + Telegram + kesh. Mount qatlami (WinFsp va h.k.) faqat shu sinfni chaqiradi.
@@ -71,6 +73,48 @@ public sealed class DriveEngine : IAsyncDisposable
 
     /// <summary>Ixtiyoriy tashxis logi (masalan, har bir chunk yuklash tezligi).</summary>
     public Action<string>? Log { get; set; }
+
+    /// <summary>Kanalga tashqaridan (forward/qo'lda) qo'yilgan hujjatlarni diskda ko'rsatish uchun papka nomi.</summary>
+    public string ImportFolderName { get; set; } = "Telegram";
+    private int _importScanned; // kanal tarixida ko'rilgan eng katta xabar ID (keyingi skanerlash shundan boshlanadi)
+    private static readonly Guid ImportFolderId = new("7e1e6a00-0000-4000-8000-000000000001");
+
+    private static Guid ImportId(long channelId, int messageId) =>
+        new(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes($"tgdisk-import:{channelId}:{messageId}")));
+
+    private static bool IsOwnCaption(string? caption) =>
+        !string.IsNullOrEmpty(caption) && caption[0] == '{' && caption.Contains("\"app\":\"" + CaptionHeader.AppId + "\"", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Asosiy kanaldagi TgDisk'ga tegishli bo'lmagan hujjatlarni (masalan, telefondan forward qilingan fayllar) "Telegram" papkasida ko'rsatadi.
+    /// Qayta yuklanmaydi — mavjud xabarga havola qilinadi. ID barqaror: qurilmalar o'rtasida va qayta skanerlashda takrorlanmaydi,
+    /// o'chirilgan fayl qayta tiklanmaydi. Qaytadi: qo'shilgan fayllar soni.
+    /// </summary>
+    public async Task<int> ImportForeignAsync(CancellationToken ct = default)
+    {
+        int added = 0;
+        await foreach (var m in _tg.ReadHistoryAsync(_channel, _importScanned, ct).ConfigureAwait(false))
+        {
+            _importScanned = Math.Max(_importScanned, m.Id);
+            if (m.Document is not { } d || d.Size <= 0 || IsOwnCaption(m.Caption)) continue;
+            var id = ImportId(d.Channel.Id, m.Id);
+            if (_meta.ExistsIncludingDeleted(id)) continue;
+            var folder = _meta.EnsureFolderWithId(ImportFolderId, Node.RootId, ImportFolderName);
+            string name = SanitizeName(m.FileName) ?? $"telegram_{m.Id}";
+            var chunk = new Chunk(0, 0, d.Size, d.Channel.Id, m.Id, d.DocumentId, d.AccessHash, d.FileReference, d.DcId);
+            var ver = new FileVersion(1, "", false, null, [chunk]);
+            if (_meta.ImportFile(id, folder.Id, name, d.Size, m.Date, ver) is not null) { added++; _channels[d.Channel.Id] = d.Channel; }
+        }
+        if (added > 0) Log?.Invoke($"Kanaldan {added} ta fayl diskka qo'shildi ('{ImportFolderName}' papkasi).");
+        return added;
+    }
+
+    private static string? SanitizeName(string? n)
+    {
+        if (string.IsNullOrWhiteSpace(n)) return null;
+        foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '_');
+        return n.Trim().TrimEnd('.');
+    }
 
     /// <summary>Sinxronlanmaydigan fayllar (vaqtinchalik fayllar). null — hammasi sinxronlanadi.</summary>
     public ExcludeMatcher? Exclude { get; set; }
@@ -236,6 +280,12 @@ public sealed class DriveEngine : IAsyncDisposable
             done += len;
         }
         TrackSequential(nodeId, ver, offset, done);
+        if (_opt.EvictCacheAfterFullRead && done > 0 && offset + done >= node.Size
+            && _seq.TryGetValue(nodeId, out var q) && q.Streak >= _opt.SequentialThreshold)
+        {
+            _seq.TryRemove(nodeId, out _);
+            foreach (var c in ver.Chunks) _cache.RemoveDocument(c.DocumentId);
+        }
         return done;
     }
 
@@ -307,12 +357,12 @@ public sealed class DriveEngine : IAsyncDisposable
     /// <summary>Ketma-ket o'qish aniqlansa, keyingi bloklar fon rejimida oldindan yuklanadi.</summary>
     private void TrackSequential(Guid id, FileVersion ver, long offset, int read)
     {
-        if (read <= 0 || _opt.ReadAheadBlocks <= 0) return;
+        if (read <= 0) return;
         var prev = _seq.GetValueOrDefault(id);
         int streak = prev.NextOffset == offset ? prev.Streak + 1 : 1;
         long next = offset + read;
         _seq[id] = (next, streak);
-        if (streak < _opt.SequentialThreshold) return;
+        if (_opt.ReadAheadBlocks <= 0 || streak < _opt.SequentialThreshold) return;
 
         foreach (var chunk in ver.Chunks)
         {

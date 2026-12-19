@@ -201,7 +201,7 @@ public sealed class AppController : ObservableObject
                 protector: master is null ? null : new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master)));
             var cache = new BlockCache(_paths.BlockCache, (long)Config.CacheMaxGiB << 30);
             long chunk = ChunkPlanner.NormalizeChunkSize((long)Config.ChunkSizeMiB * ChunkPlanner.MiB, _gateway.IsPremium);
-            var opts = new EngineOptions(chunk, (int)(Config.ReadAheadMiB));
+            var opts = new EngineOptions(chunk, (int)(Config.ReadAheadMiB), EvictCacheAfterFullRead: Config.EvictCacheAfterRead);
             _engine = new DriveEngine(_meta, _gateway, channel, cache, _paths.Staging,
                 Path.Combine(_paths.AccountDir(AccountId), "outbox.txt"), opts);
             _engine.Log = _log;
@@ -335,6 +335,7 @@ public sealed class AppController : ObservableObject
         {
             await _fs.FlushAllAsync().ConfigureAwait(false);
             await _engine.RunOutboxAsync(ct).ConfigureAwait(false);
+            if (Config.ImportChannelFiles) await _engine.ImportForeignAsync(ct).ConfigureAwait(false);
             Message = null;
             await SyncIndexAsync(ct).ConfigureAwait(false);
         }
@@ -368,6 +369,7 @@ public sealed class AppController : ObservableObject
         {
             await _engine.RunOutboxAsync(ct).ConfigureAwait(false);
             await _engine.PurgeDeletedAsync(ct).ConfigureAwait(false); // o'chirilgan fayllarni Telegram'dan ham tozalash
+            if (Config.ImportChannelFiles) await _engine.ImportForeignAsync(ct).ConfigureAwait(false); // kanalga forward qilingan fayllar
             await SyncIndexAsync(ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException) { _log("Davriy sinxronlash xatosi: " + LogRedactor.Redact(e.Message)); }

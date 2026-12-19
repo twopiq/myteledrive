@@ -115,6 +115,7 @@ public class EncryptionEngineTests
         var data = new byte[MiB];
         Random.Shared.NextBytes(data);
         var n = await e.PutAsync(@"\c.bin", data);
+        e.Engine.ClearCaches(); // yuklangan faylning mahalliy nusxasi o'chadi, o'qish Telegram orqali keshni to'ldiradi
         await e.ReadAllAsync(n.Id, data.Length / 2);
         var cacheDir = Path.Combine(e.Dir, "cache");
         Assert.NotEmpty(Directory.EnumerateFiles(cacheDir, "*", SearchOption.AllDirectories));

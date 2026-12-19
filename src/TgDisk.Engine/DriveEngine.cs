@@ -54,6 +54,8 @@ public sealed class DriveEngine : IAsyncDisposable
     public string ChannelTitlePrefix { get; set; } = "TgDisk";
 
     private readonly ConcurrentDictionary<Guid, Staging> _staging = new();
+    /// <summary>Yuklab bo'lingan fayllarning mahalliy nusxasi (kesh): dastur yopilguncha saqlanadi va o'qishlar shundan beriladi. Qiymat — versiya.</summary>
+    private readonly ConcurrentDictionary<Guid, int> _retained = new();
     private readonly ConcurrentDictionary<(long Doc, long Block), Task<byte[]>> _inflight = new();
     private readonly ConcurrentDictionary<Guid, (long NextOffset, int Streak)> _seq = new();
     private readonly ConcurrentBag<Task> _background = new();
@@ -303,6 +305,28 @@ public sealed class DriveEngine : IAsyncDisposable
         if (ver is null || offset >= node.Size) return 0;
         int total = (int)Math.Min(dest.Length, node.Size - offset);
 
+        if (_retained.TryGetValue(nodeId, out var rv) && rv == ver.Version) // yuklab bo'lingan fayl mahalliy nusxadan o'qiladi (Telegram'ga bormaymiz)
+        {
+            try
+            {
+                using var h = File.OpenHandle(StagingPath(nodeId), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                if (RandomAccess.GetLength(h) == node.Size)
+                {
+                    int got = 0;
+                    while (got < total)
+                    {
+                        int r = RandomAccess.Read(h, dest.Span.Slice(got, total - got), offset + got);
+                        if (r <= 0) break;
+                        got += r;
+                    }
+                    if (got == total) return got;
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            _retained.TryRemove(nodeId, out _); // nusxa yaroqsiz — odatdagidek Telegram'dan
+        }
+
         int done = 0;
         foreach (var chunk in ver.Chunks.OrderBy(c => c.Offset))
         {
@@ -486,6 +510,7 @@ public sealed class DriveEngine : IAsyncDisposable
 
     private Staging OpenStagingFile(Guid id, bool create)
     {
+        _retained.TryRemove(id, out _); // yozish boshlanadi — eski nusxa endi kesh emas
         return _staging.GetOrAdd(id, _ =>
         {
             var path = StagingPath(id);
@@ -496,8 +521,18 @@ public sealed class DriveEngine : IAsyncDisposable
 
     private string StagingPath(Guid id) => Path.Combine(_stagingDir, id.ToString("N") + ".tmp");
 
+    /// <summary>Yuklab bo'lingach staging faylni O'CHIRMAYDI: u kesh sifatida dastur yopilguncha qoladi (shifrlanmagan fayllar uchun).</summary>
+    private void RetainOrDropStaging(Guid id)
+    {
+        var cur = _meta.Get(id)?.Current;
+        if (cur is null || cur.Encrypted || cur.Chunks.Count == 0) { DropStaging(id); return; } // shifrlangan faylning ochiq nusxasi diskda qolmaydi
+        if (_staging.TryRemove(id, out var st)) st.Fs.Dispose();
+        _retained[id] = cur.Version;
+    }
+
     private void DropStaging(Guid id)
     {
+        _retained.TryRemove(id, out _);
         if (_staging.TryRemove(id, out var st)) st.Fs.Dispose();
         try { File.Delete(StagingPath(id)); } catch (IOException) { }
     }
@@ -528,6 +563,7 @@ public sealed class DriveEngine : IAsyncDisposable
                 if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(f), "N", out var id)) continue;
                 if (_outbox.Pending.Contains(id)) continue;
                 if (_staging.TryGetValue(id, out var st) && st.Dirty && !st.Closed) continue;
+                _retained.TryRemove(id, out _);
                 if (_staging.TryRemove(id, out var gone)) { try { gone.Fs.Dispose(); } catch (IOException) { } }
                 try { File.Delete(f); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             }
@@ -565,7 +601,7 @@ public sealed class DriveEngine : IAsyncDisposable
                     // yopish gate ichida: yuklash va yopish orasida yozuv sirg'alib o'tib yo'qolmaydi
                     st.Dirty = false; st.Closed = true;
                     _outbox.Remove(id);
-                    DropStaging(id);
+                    RetainOrDropStaging(id);
                 }
                 finally { st.Gate.Release(); _progress.End(); }
             }

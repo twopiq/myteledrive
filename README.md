@@ -28,4 +28,4 @@ Eslatma: indeks snapshot'i `snapshot.json.gz` (gzip) — rejadagi `.zst` o'rniga
 ## Litsenziya eslatmasi
 
 `TgDisk.Mount.WinFsp` `Redpoint.ThirdParty.WinFsp` (GPL-3.0-only, WinFsp .NET bog'lamasi) ga bog'liq. Bu modulni tarqatish loyihaning
-GPLv3-mos ochiq manbali bo'lishini talab qiladi (yoki WinFsp tijorat litsenziyasi kerak). Loyiha litsenziyasi hali tanlanmagan.
+GPLv3-mos ochiq manbali bo'lishini talab qiladi (yoki WinFsp tijorat litsenziyasi kerak). **Loyiha litsenziyasi: GPL-3.0-only** (`LICENSE` fayliga qarang) — bu WinFsp bog'lamasi bilan mos keladi.

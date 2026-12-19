@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Security.Cryptography;
+using TgDisk.Core.Crypto;
 using System.Text.Json;
 using TgDisk.Core.Models;
 
@@ -27,8 +29,14 @@ public sealed class MetadataStore : IDisposable
     private Hlc _clock;
     private readonly Func<DateTimeOffset> _now;
 
-    public MetadataStore(string indexDir, Guid deviceId, int snapshotEvery = 1000, Func<DateTimeOffset>? now = null)
+    private IIndexProtector? _protector;
+    private static readonly byte[] SnapMagic = "TGI1"u8.ToArray();
+
+    /// <param name="protector">Berilsa, jurnal va snapshot shifrlanadi (ochiq eski ma'lumotlar ham o'qiladi va keyingi snapshot'da shifrlanadi).</param>
+    public MetadataStore(string indexDir, Guid deviceId, int snapshotEvery = 1000, Func<DateTimeOffset>? now = null,
+        IIndexProtector? protector = null)
     {
+        _protector = protector;
         Directory.CreateDirectory(indexDir);
         _deviceId = deviceId;
         _snapshotEvery = snapshotEvery;
@@ -40,6 +48,12 @@ public sealed class MetadataStore : IDisposable
         ReplayJournal();
         _journal = OpenJournal();
         EnsureRoot();
+    }
+
+    /// <summary>Shifrlashni yoqish/almashtirish: darhol snapshot yoziladi, shuning uchun diskda ochiq jurnal qolmaydi.</summary>
+    public void SetProtector(IIndexProtector? protector)
+    {
+        lock (_gate) { _protector = protector; WriteSnapshot(); }
     }
 
     public int Count { get { lock (_gate) return _nodes.Count; } }
@@ -198,6 +212,7 @@ public sealed class MetadataStore : IDisposable
     private void AppendJournal(Node n)
     {
         var line = JsonSerializer.SerializeToUtf8Bytes(n, Json);
+        if (_protector is not null) line = System.Text.Encoding.ASCII.GetBytes(Convert.ToBase64String(_protector.Protect(line)));
         _journal.Write(line);
         _journal.WriteByte((byte)'\n');
         _journal.Flush(true);
@@ -209,11 +224,17 @@ public sealed class MetadataStore : IDisposable
         lock (_gate)
         {
             var tmp = _snapshotPath + ".tmp";
-            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
-            using (var gz = new GZipStream(fs, CompressionLevel.Fastest))
+            byte[] gzBytes;
+            using (var ms = new MemoryStream())
             {
-                JsonSerializer.Serialize(gz, _nodes.Values.ToList(), Json);
-                gz.Flush();
+                using (var gz = new GZipStream(ms, CompressionLevel.Fastest, leaveOpen: true))
+                    JsonSerializer.Serialize(gz, _nodes.Values.ToList(), Json);
+                gzBytes = ms.ToArray();
+            }
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                if (_protector is not null) { fs.Write(SnapMagic); fs.Write(_protector.Protect(gzBytes)); }
+                else fs.Write(gzBytes);
                 fs.Flush(true);
             }
             if (File.Exists(_snapshotPath)) File.Replace(tmp, _snapshotPath, null);
@@ -228,8 +249,13 @@ public sealed class MetadataStore : IDisposable
     private void LoadSnapshot()
     {
         if (!File.Exists(_snapshotPath)) return;
-        using var fs = File.OpenRead(_snapshotPath);
-        using var gz = new GZipStream(fs, CompressionMode.Decompress);
+        var raw = File.ReadAllBytes(_snapshotPath);
+        if (raw.Length >= 4 && raw.AsSpan(0, 4).SequenceEqual(SnapMagic))
+        {
+            if (_protector is null) throw new InvalidDataException("Indeks shifrlangan: kalit kerak.");
+            raw = _protector.Unprotect(raw[4..]);
+        }
+        using var gz = new GZipStream(new MemoryStream(raw), CompressionMode.Decompress);
         var list = JsonSerializer.Deserialize<List<Node>>(gz, Json) ?? [];
         foreach (var n in list) { _nodes[n.Id] = n; Bump(n); }
     }
@@ -242,11 +268,17 @@ public sealed class MetadataStore : IDisposable
             if (string.IsNullOrWhiteSpace(line)) continue;
             try
             {
-                var n = JsonSerializer.Deserialize<Node>(line, Json);
+                var text = line;
+                if (!text.StartsWith('{'))
+                {
+                    if (_protector is null) throw new InvalidDataException("Indeks shifrlangan: kalit kerak.");
+                    text = System.Text.Encoding.UTF8.GetString(_protector.Unprotect(Convert.FromBase64String(text.Trim())));
+                }
+                var n = JsonSerializer.Deserialize<Node>(text, Json);
                 if (n is null) continue;
                 _nodes[n.Id] = n; Bump(n); _opsSinceSnapshot++;
             }
-            catch (JsonException) { break; } // yarim yozilgan oxirgi qator
+            catch (Exception e) when (e is JsonException or FormatException) { break; } // yarim yozilgan oxirgi qator
         }
     }
 

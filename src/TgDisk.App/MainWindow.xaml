@@ -19,6 +19,7 @@
             <Button x:Name="BtnLogin" Content="Kirish" Click="OnLogin" Visibility="Collapsed"/>
             <Button x:Name="BtnDrive" Content="Diskni ochish" Click="OnOpenDrive"/>
             <Button x:Name="BtnSync" Content="Hozir sinxronlash" Click="OnSync"/>
+            <Button x:Name="BtnEnc" Content="Shifrlash…" Click="OnEncryption"/>
             <Button Content="Chiqish" Click="OnQuit"/>
         </WrapPanel>
     </Grid>

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using TgDisk.Core.Chunking;
+using TgDisk.Core.Crypto;
 using TgDisk.Core.Metadata;
 using TgDisk.Core.Models;
 using TgDisk.Telegram;
@@ -17,6 +18,16 @@ public sealed record EngineOptions(
 /// Yozish — write-back: staging faylga yoziladi, Flush'da bo'laklab yuklanadi (outbox orqali, qayta tiklanadigan).
 /// </summary>
 /// <summary>Staging yopilgan yoki ochilmagan: yozishdan oldin PrepareWriteAsync chaqirilishi kerak.</summary>
+/// <summary>Dvigatel shifrlash holati. MasterKey bo'lsa shifrlangan fayllar o'qiladi; EncryptNew bo'lsa yangi yuklashlar shifrlanadi.</summary>
+public sealed class EngineCrypto(byte[] masterKey, bool encryptNew)
+{
+    public byte[] MasterKey { get; } = masterKey;
+    public volatile bool EncryptNew = encryptNew;
+}
+
+/// <summary>Shifrlangan versiyani o'qish uchun kalit yo'q (qulflangan / kalit tiklanmagan).</summary>
+public sealed class KeyUnavailableException() : InvalidOperationException("Shifrlash kaliti mavjud emas.");
+
 public sealed class NotPreparedException() : InvalidOperationException("Avval PrepareWriteAsync.");
 
 public sealed class DriveEngine : IAsyncDisposable
@@ -32,6 +43,9 @@ public sealed class DriveEngine : IAsyncDisposable
     private readonly FloodPolicy _policy;
     private readonly ConcurrentDictionary<long, ChannelRef> _channels = new();
     private readonly ChannelRef _channel;
+
+    /// <summary>Shifrlashni ish vaqtida yoqish/o'chirish mumkin (null — shifrlash yo'q).</summary>
+    public volatile EngineCrypto? Crypto;
 
     private readonly ConcurrentDictionary<Guid, Staging> _staging = new();
     private readonly ConcurrentDictionary<(long Doc, long Block), Task<byte[]>> _inflight = new();
@@ -166,41 +180,69 @@ public sealed class DriveEngine : IAsyncDisposable
             if (want < chunk.Offset || want >= chunk.Offset + chunk.Length) continue;
             long inChunk = want - chunk.Offset;
             int len = (int)Math.Min(total - done, chunk.Length - inChunk);
-            await ReadFromChunkAsync(chunk, inChunk, dest.Slice(done, len), ct).ConfigureAwait(false);
+            await ReadFromChunkAsync(node, ver, chunk, inChunk, dest.Slice(done, len), ct).ConfigureAwait(false);
             done += len;
         }
         TrackSequential(nodeId, ver, offset, done);
         return done;
     }
 
-    private async Task ReadFromChunkAsync(Chunk chunk, long inChunk, Memory<byte> dest, CancellationToken ct)
+    private static long StoredLength(FileVersion ver, Chunk c) => ver.Encrypted ? SegmentCipher.CipherLength(c.Length) : c.Length;
+    private static long SegSize(FileVersion ver) => ver.Encrypted ? SegmentCipher.PlainSegment : Block;
+
+    private async Task ReadFromChunkAsync(Node node, FileVersion ver, Chunk chunk, long inChunk, Memory<byte> dest, CancellationToken ct)
     {
-        foreach (var (blockStart, blockLen) in ChunkPlanner.AlignedBlocks(inChunk, dest.Length, chunk.Length))
+        long stored = StoredLength(ver, chunk), seg = SegSize(ver);
+        long first = inChunk / seg, last = (inChunk + dest.Length - 1) / seg;
+        AesGcm? aes = null; byte[]? fileKey = null;
+        if (ver.Encrypted)
         {
-            var data = await GetBlockAsync(chunk, blockStart, blockLen, ct).ConfigureAwait(false);
-            long from = Math.Max(inChunk, blockStart);
-            long to = Math.Min(inChunk + dest.Length, blockStart + data.Length);
-            if (to <= from) continue;
-            data.AsMemory((int)(from - blockStart), (int)(to - from)).CopyTo(dest.Slice((int)(from - inChunk), (int)(to - from)));
+            var c = Crypto ?? throw new KeyUnavailableException();
+            fileKey = KeyHierarchy.DeriveFileKey(c.MasterKey, node.Id.ToByteArray(), ver.Version);
+            aes = new AesGcm(fileKey, SegmentCipher.TagSize);
         }
+        try
+        {
+            for (long j = first; j <= last; j++)
+            {
+                long bs = j * Block;
+                int bl = (int)Math.Min(Block, stored - bs);
+                var data = await GetBlockAsync(chunk, stored, bs, bl, ct).ConfigureAwait(false);
+                byte[] plain = data;
+                if (aes is not null)
+                {
+                    plain = new byte[bl - SegmentCipher.TagSize];
+                    long global = chunk.Offset / SegmentCipher.PlainSegment + j;
+                    bool isLast = chunk.Offset + (j + 1) * seg >= node.Size;
+                    SegmentCipher.DecryptSegment(aes, ver.NoncePrefix ?? throw new CryptographicException("Nonce prefiksi yo'q."),
+                        global, isLast, node.Id.ToByteArray(), ver.Version, data, plain);
+                }
+                long segStart = j * seg;
+                long from = Math.Max(inChunk, segStart);
+                long to = Math.Min(inChunk + dest.Length, segStart + plain.Length);
+                if (to <= from) continue;
+                plain.AsMemory((int)(from - segStart), (int)(to - from)).CopyTo(dest.Slice((int)(from - inChunk), (int)(to - from)));
+            }
+        }
+        finally { aes?.Dispose(); if (fileKey is not null) CryptographicOperations.ZeroMemory(fileKey); }
     }
 
-    private Task<byte[]> GetBlockAsync(Chunk chunk, long blockStart, int blockLen, CancellationToken ct)
+    private Task<byte[]> GetBlockAsync(Chunk chunk, long stored, long blockStart, int blockLen, CancellationToken ct)
     {
         long blockNo = blockStart / Block;
         var cached = _cache.TryGet(chunk.DocumentId, blockNo);
         if (cached is not null) return Task.FromResult(cached);
         // bir xil blokni parallel so'rovlar bitta yuklashga birlashtiriladi (ct bo'yicha bekor qilinmaydi — boshqalar kutayotgan bo'lishi mumkin)
-        return _inflight.GetOrAdd((chunk.DocumentId, blockNo), key => FetchAsync(key, chunk, blockStart, blockLen));
+        return _inflight.GetOrAdd((chunk.DocumentId, blockNo), key => FetchAsync(key, chunk, stored, blockStart, blockLen));
     }
 
-    private async Task<byte[]> FetchAsync((long Doc, long Block) key, Chunk chunk, long blockStart, int blockLen)
+    private async Task<byte[]> FetchAsync((long Doc, long Block) key, Chunk chunk, long stored, long blockStart, int blockLen)
     {
         try
         {
             await Task.Yield();
             var ch = _channels.GetValueOrDefault(chunk.ChannelId) ?? throw new InvalidOperationException("Noma'lum kanal.");
-            var loc = new DocLocation(chunk.DocumentId, chunk.AccessHash, chunk.FileReference, chunk.DcId, chunk.Length, ch, chunk.MessageId);
+            var loc = new DocLocation(chunk.DocumentId, chunk.AccessHash, chunk.FileReference, chunk.DcId, stored, ch, chunk.MessageId);
             var buf = new byte[blockLen];
             int got = await _tg.ReadBlockAsync(loc, blockStart, buf, CancellationToken.None).ConfigureAwait(false);
             if (got != blockLen) throw new IOException($"Blok to'liq o'qilmadi ({got}/{blockLen}).");
@@ -224,11 +266,13 @@ public sealed class DriveEngine : IAsyncDisposable
         {
             if (next < chunk.Offset || next >= chunk.Offset + chunk.Length) continue;
             long inChunk = next - chunk.Offset;
-            var blocks = ChunkPlanner.AlignedBlocks(inChunk, _opt.ReadAheadBlocks * Block, chunk.Length).ToList();
-            foreach (var (bs, bl) in blocks)
+            long stored = StoredLength(ver, chunk);
+            long firstBlock = inChunk / SegSize(ver);
+            for (long j = firstBlock; j < firstBlock + _opt.ReadAheadBlocks && j * Block < stored; j++)
             {
-                if (_cache.TryGet(chunk.DocumentId, bs / Block) is not null) continue;
-                var t = GetBlockAsync(chunk, bs, bl, CancellationToken.None);
+                long bs = j * Block; int bl = (int)Math.Min(Block, stored - bs);
+                if (_cache.TryGet(chunk.DocumentId, j) is not null) continue;
+                var t = GetBlockAsync(chunk, stored, bs, bl, CancellationToken.None);
                 _background.Add(t.ContinueWith(_ => { }, TaskScheduler.Default)); // xatolar e'tiborsiz
             }
         }
@@ -366,19 +410,39 @@ public sealed class DriveEngine : IAsyncDisposable
         string sha = Convert.ToHexString(await SHA256.HashDataAsync(st.Fs, ct).ConfigureAwait(false)).ToLowerInvariant();
 
         int version = (old?.Version ?? 0) + 1;
-        var plan = ChunkPlanner.Plan(size, _opt.ChunkSize);
+        var crypto = Crypto;
+        bool enc = crypto is { EncryptNew: true };
+        byte[]? prefix = null, fileKey = null;
+        long plainChunk = _opt.ChunkSize;
+        if (enc)
+        {
+            prefix = RandomNumberGenerator.GetBytes(SegmentCipher.PrefixSize);
+            fileKey = KeyHierarchy.DeriveFileKey(crypto!.MasterKey, node.Id.ToByteArray(), version);
+            plainChunk = _opt.ChunkSize / Block * SegmentCipher.PlainSegment;
+        }
+        var plan = enc ? ChunkPlanner.PlanRaw(size, plainChunk) : ChunkPlanner.Plan(size, _opt.ChunkSize);
         var chunks = new List<Chunk>();
         try
         {
             foreach (var span in plan)
             {
+                // shifrlangan: Telegram'da na nom, na SHA — faqat tasodifiy ".bin" va strukturaviy ma'lumot
                 var header = new CaptionHeader(1, CaptionHeader.AppId, node.Id.ToString("N"), version, span.Index + 1, plan.Count,
-                    span.Offset, span.Length, size, sha, 0, node.Name);
-                string fileName = plan.Count == 1 ? node.Name : $"{node.Name}.part{span.Index + 1:000}";
+                    span.Offset, span.Length, size, enc ? "" : sha, enc ? 1 : 0, enc ? null : node.Name);
+                string fileName = enc ? $"{Guid.NewGuid():N}.bin"
+                    : plan.Count == 1 ? node.Name : $"{node.Name}.part{span.Index + 1:000}";
                 var up = await _policy.ExecuteAsync(async () =>
                 {
-                    await using var sub = new SubStream(path, span.Offset, span.Length);
-                    return await _tg.UploadStreamAsync(_channel, sub, span.Length, fileName, header.ToCaption(), null, ct).ConfigureAwait(false);
+                    Stream sub = new SubStream(path, span.Offset, span.Length);
+                    long uploadLen = span.Length;
+                    if (enc)
+                    {
+                        sub = new EncryptingReadStream(sub, span.Length, fileKey!, prefix!, node.Id.ToByteArray(), version,
+                            span.Offset / SegmentCipher.PlainSegment, span.Index == plan.Count - 1);
+                        uploadLen = SegmentCipher.CipherLength(span.Length);
+                    }
+                    await using (sub.ConfigureAwait(false))
+                        return await _tg.UploadStreamAsync(_channel, sub, uploadLen, fileName, header.ToCaption(), null, ct).ConfigureAwait(false);
                 }, ct).ConfigureAwait(false);
                 var l = up.Location;
                 chunks.Add(new Chunk(span.Index, span.Offset, span.Length, up.Channel.Id, up.MessageId, l.DocumentId, l.AccessHash, l.FileReference, l.DcId));
@@ -391,7 +455,8 @@ public sealed class DriveEngine : IAsyncDisposable
             await TryDeleteAsync(chunks.Select(c => c.MessageId).ToList()).ConfigureAwait(false);
             throw;
         }
-        _meta.SetContent(node.Id, new FileVersion(version, sha, false, null, chunks), size);
+        finally { if (fileKey is not null) CryptographicOperations.ZeroMemory(fileKey); }
+        _meta.SetContent(node.Id, new FileVersion(version, enc ? "" : sha, enc, null, chunks, prefix), size);
         await DeleteVersionMessagesAsync(old, ct).ConfigureAwait(false);
     }
 

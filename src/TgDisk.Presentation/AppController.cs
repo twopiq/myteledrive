@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using TgDisk.Core.Chunking;
+using TgDisk.Core.Crypto;
 using TgDisk.Core.Metadata;
 using TgDisk.Engine;
 using TgDisk.Infrastructure;
@@ -116,12 +117,15 @@ public sealed class AppController : ObservableObject
             State = AppState.Connecting;
             var channel = await _gateway!.EnsureChannelAsync(Config.ControlChannelTitle, ct).ConfigureAwait(false);
 
-            _meta = new MetadataStore(_paths.IndexDir(AccountId), Config.DeviceId);
+            var master = LoadMasterKey();
+            _meta = new MetadataStore(_paths.IndexDir(AccountId), Config.DeviceId,
+                protector: master is null ? null : new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master)));
             var cache = new BlockCache(_paths.BlockCache, (long)Config.CacheMaxGiB << 30);
             long chunk = ChunkPlanner.NormalizeChunkSize((long)Config.ChunkSizeMiB * ChunkPlanner.MiB, _gateway.IsPremium);
             var opts = new EngineOptions(chunk, (int)(Config.ReadAheadMiB));
             _engine = new DriveEngine(_meta, _gateway, channel, cache, _paths.Staging,
                 Path.Combine(_paths.AccountDir(AccountId), "outbox.txt"), opts);
+            if (master is not null) _engine.Crypto = new EngineCrypto(master, _vault!.Get(KeyEncryptNew) != "0");
             _fs = new DriveFileSystem(_engine, TimeSpan.FromSeconds(Config.FlushDelaySeconds), _log);
             await _engine.RunOutboxAsync(ct).ConfigureAwait(false); // oldingi sessiyadan qolgan yuklashlar
 
@@ -131,6 +135,86 @@ public sealed class AppController : ObservableObject
             State = AppState.Mounted;
         }
         catch (Exception e) when (e is not OperationCanceledException) { Fail(e); }
+    }
+
+    // ---------------- shifrlash ----------------
+
+    private const string KeyMaster = "master_key", KeyBundleName = "key_bundle", KeyEncryptNew = "encrypt_new";
+
+    /// <summary>Argon2id parametrlari (testlarda tezlashtiriladi).</summary>
+    public Argon2Params KdfParams { get; set; } = Argon2Params.Default;
+
+    public bool EncryptionEnabled => _vault?.Get(KeyMaster) is not null;
+    public bool EncryptNewFiles => EncryptionEnabled && _vault!.Get(KeyEncryptNew) != "0";
+
+    private byte[]? LoadMasterKey()
+    {
+        var b64 = _vault?.Get(KeyMaster);
+        if (b64 is null) return null;
+        try { var k = Convert.FromBase64String(b64); return k.Length == KeyHierarchy.KeySize ? k : null; }
+        catch (FormatException) { return null; }
+    }
+
+    private void ApplyMasterKey(byte[] master, bool encryptNew)
+    {
+        _vault!.Set(KeyMaster, Convert.ToBase64String(master));
+        _vault.Set(KeyEncryptNew, encryptNew ? "1" : "0");
+        if (_engine is not null) _engine.Crypto = new EngineCrypto(master, encryptNew);
+        _meta?.SetProtector(new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master)));
+    }
+
+    /// <summary>Shifrlashni yoqadi. Qaytadi: tiklash kaliti (foydalanuvchiga FAQAT bir marta ko'rsatiladi/yozib qo'yiladi).</summary>
+    public string EnableEncryption(string password)
+    {
+        if (_vault is null) throw new InvalidOperationException("Avval tizimga kiring.");
+        if (string.IsNullOrEmpty(password)) throw new ArgumentException("Parol bo'sh.", nameof(password));
+        if (EncryptionEnabled) throw new InvalidOperationException("Shifrlash allaqachon yoqilgan.");
+        var (bundle, master) = KeyBundle.Create(password, KdfParams);
+        _vault.Set(KeyBundleName, bundle.ToJson());
+        ApplyMasterKey(master, true);
+        _log("Shifrlash yoqildi.");
+        return KeyBundle.ExportRecoveryKey(master);
+    }
+
+    /// <summary>Yangi fayllarni shifrlashni vaqtincha o'chirish/yoqish (mavjud shifrlangan fayllar o'qilaveradi).</summary>
+    public void SetEncryptNewFiles(bool on)
+    {
+        if (!EncryptionEnabled) throw new InvalidOperationException("Shifrlash yoqilmagan.");
+        _vault!.Set(KeyEncryptNew, on ? "1" : "0");
+        if (_engine?.Crypto is { } c) c.EncryptNew = on;
+    }
+
+    /// <summary>Parolni almashtiradi (fayllar qayta shifrlanmaydi). Eski parol noto'g'ri bo'lsa false.</summary>
+    public bool ChangeEncryptionPassword(string oldPassword, string newPassword)
+    {
+        var bundle = KeyBundle.FromJson(_vault?.Get(KeyBundleName));
+        if (bundle is null || string.IsNullOrEmpty(newPassword)) return false;
+        try { _vault!.Set(KeyBundleName, bundle.Rewrap(oldPassword, newPassword).ToJson()); }
+        catch (System.Security.Cryptography.CryptographicException) { return false; }
+        return true;
+    }
+
+    /// <summary>Parol tasdiqlangandan keyin tiklash kalitini qaytaradi (noto'g'ri parol — null).</summary>
+    public string? ShowRecoveryKey(string password)
+    {
+        var bundle = KeyBundle.FromJson(_vault?.Get(KeyBundleName));
+        if (bundle is null) return null;
+        try { return KeyBundle.ExportRecoveryKey(bundle.Unwrap(password)); }
+        catch (System.Security.Cryptography.CryptographicException) { return null; }
+    }
+
+    /// <summary>Parol unutilganda/yangi qurilmada: tiklash kaliti + yangi parol. Kalit bundle'ga mos kelmasa false.</summary>
+    public bool RestoreFromRecoveryKey(string recoveryKey, string newPassword)
+    {
+        if (_vault is null || string.IsNullOrEmpty(newPassword)) return false;
+        var master = KeyBundle.TryParseRecoveryKey(recoveryKey);
+        if (master is null) return false;
+        var existing = KeyBundle.FromJson(_vault.Get(KeyBundleName));
+        if (existing is not null && !existing.Matches(master)) return false;
+        _vault.Set(KeyBundleName, KeyBundle.Wrap(newPassword, master, KdfParams).ToJson());
+        ApplyMasterKey(master, _vault.Get(KeyEncryptNew) != "0");
+        _log("Shifrlash kaliti tiklash kaliti orqali tiklandi.");
+        return true;
     }
 
     /// <summary>WinFsp o'rnatilgandan keyin (yoki "qayta urinish" bosilganda).</summary>

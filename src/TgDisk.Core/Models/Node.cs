@@ -8,7 +8,9 @@ public sealed record Chunk(
 
 public sealed record FileVersion(
     int Version, string Sha256, bool Encrypted, byte[]? WrappedFileKey,
-    IReadOnlyList<Chunk> Chunks);
+    IReadOnlyList<Chunk> Chunks,
+    /// <summary>Shifrlangan versiya uchun 4 baytli nonce prefiksi (fayl kaliti masterKey'dan HKDF bilan hosil qilinadi).</summary>
+    byte[]? NoncePrefix = null);
 
 /// <summary>Fayl/papka tuguni. Tugunlar ID orqali bog'langan, shuning uchun rename/move faqat Name/ParentId'ni o'zgartiradi.</summary>
 public sealed record Node(

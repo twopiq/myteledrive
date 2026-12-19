@@ -11,7 +11,8 @@ Telegram'ni Windows diskiga aylantiruvchi portable C#/.NET 10 dastur (reja: Tele
 | 3 | ✅ | `DriveEngine` (o'qish/yozish, BlockCache LRU, read-ahead, persistent outbox, CaptionHeader) |
 | 4 | ✅ (Windows'da sinalmagan) | `DriveFileSystem` (platformadan mustaqil semantika, to'liq testlangan), `WinFspFileSystem`/`WinFspDriveHost` (yupqa shim), `WinFspLocator` |
 | 5 | ✅ (Windows'da sinalmagan) | `TgDisk.Presentation` (wizard, AppController, config, tray modeli — testlangan), `TgDisk.App` (WPF/tray qobig'i), `DpapiVault`, `SessionStream`, `FileLog` |
-| 6+ | ⏳ | Shifrlash integratsiyasi, papka=kanal, sinxronlash, zaxira rejimlar |
+| 6 | ✅ | Shifrlash ulandi: segmentli AES-256-GCM yuklash/o'qish (tasodifiy `.bin` nomlar, caption'da nom yo'q), `KeyBundle` (Argon2id parol, parolni o'zgartirish, tiklash kaliti), shifrlangan indeks/jurnal (`IndexProtector`), `EncryptionWindow` |
+| 7+ | ⏳ | Papka=kanal, sinxronlash/ko'p qurilma, zaxira rejimlar |
 
 ## Ishlatish
 

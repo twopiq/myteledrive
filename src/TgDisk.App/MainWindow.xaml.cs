@@ -43,7 +43,7 @@ public partial class MainWindow : Window
         BtnWinFspPage.Visibility = BtnWinFspMsi.Visibility = winfsp ? Visibility.Visible : Visibility.Collapsed;
         BtnRetry.Visibility = s is AppState.NeedsWinFsp or AppState.Error ? Visibility.Visible : Visibility.Collapsed;
         BtnLogin.Visibility = s == AppState.NeedsLogin ? Visibility.Visible : Visibility.Collapsed;
-        BtnDrive.IsEnabled = BtnSync.IsEnabled = s == AppState.Mounted;
+        BtnDrive.IsEnabled = BtnSync.IsEnabled = BtnEnc.IsEnabled = s == AppState.Mounted;
     }
 
     private void OnWinFspPage(object s, RoutedEventArgs e) =>
@@ -70,4 +70,6 @@ public partial class MainWindow : Window
     public void OpenDrive() => Process.Start(new ProcessStartInfo("explorer.exe", _c.DrivePath) { UseShellExecute = true });
     private void OnOpenDrive(object s, RoutedEventArgs e) => OpenDrive();
     private void OnQuit(object s, RoutedEventArgs e) => _quit();
+
+    private void OnEncryption(object sender, RoutedEventArgs e) => new EncryptionWindow(_c) { Owner = this }.ShowDialog();
 }

@@ -34,6 +34,19 @@ public static class ChunkPlanner
         return list;
     }
 
+    /// <summary>Tekislash talab qilmaydigan reja (shifrlangan fayllar: bo'lak = butun segmentlar soni × ochiq matn segmenti).</summary>
+    public static IReadOnlyList<ChunkSpan> PlanRaw(long fileSize, long chunkSize)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(fileSize);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(chunkSize);
+        if (fileSize == 0) return [new ChunkSpan(0, 0, 0)];
+        var list = new List<ChunkSpan>();
+        int i = 0;
+        for (long off = 0; off < fileSize; off += chunkSize)
+            list.Add(new ChunkSpan(i++, off, Math.Min(chunkSize, fileSize - off)));
+        return list;
+    }
+
     /// <summary>Fayl ofsetini (bo'lak indeksi, bo'lak ichidagi ofset) ga aylantiradi.</summary>
     public static (int ChunkIndex, long OffsetInChunk) Locate(long fileOffset, long chunkSize)
     {

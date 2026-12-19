@@ -30,6 +30,21 @@ public class XamlLocalizationTests
         Assert.Empty(bad);
     }
 
+    /// <summary>
+    /// Regressiya (Windows'da topilgan): ota StackPanel.Resources dagi yashiruvchi implicit uslub ota panelning o'ziga ham qo'llanib,
+    /// butun wizard oynasini bo'sh qoldirgan. Qadam panellari uslubni faqat aniq (x:Key) berilgan holda olishi kerak.
+    /// </summary>
+    [Fact]
+    public void Wizard_StepPanels_UseExplicitStyle_NotImplicitCollapsedStyle()
+    {
+        var f = XamlFiles().Single(x => Path.GetFileName(x) == "WizardWindow.xaml");
+        var xaml = File.ReadAllText(f);
+        Assert.DoesNotMatch(@"<Style\s+TargetType=""StackPanel""\s+BasedOn", xaml);
+        var steps = Regex.Matches(xaml, @"<StackPanel x:Name=""P(Welcome|Vault|Keys|Phone|Qr|Code|Password|Done)""[^>]*>");
+        Assert.Equal(8, steps.Count);
+        foreach (Match m in steps) Assert.Contains("Style=\"{StaticResource StepPanel}\"", m.Value);
+    }
+
     [Fact]
     public void EveryStaticReference_ResolvesToStringsProperty()
     {

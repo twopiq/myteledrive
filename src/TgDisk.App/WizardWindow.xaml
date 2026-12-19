@@ -16,15 +16,14 @@
         <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Grid Grid.Row="0">
             <StackPanel>
-                <StackPanel.Resources><Style TargetType="StackPanel" BasedOn="{StaticResource StepPanel}"/></StackPanel.Resources>
 
-                <StackPanel x:Name="PWelcome">
+                <StackPanel x:Name="PWelcome" Style="{StaticResource StepPanel}">
                     <TextBlock Text="{x:Static p:Strings.Welcome}" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,12"/>
                     <TextBlock x:Name="Disclaimer" TextWrapping="Wrap" Margin="0,0,0,12"/>
                     <CheckBox Content="{x:Static p:Strings.AcceptWarnings}" IsChecked="{Binding Accepted, Mode=TwoWay}"/>
                 </StackPanel>
 
-                <StackPanel x:Name="PVault">
+                <StackPanel x:Name="PVault" Style="{StaticResource StepPanel}">
                     <TextBlock Text="{x:Static p:Strings.StoreSecrets}" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
                     <RadioButton Content="{x:Static p:Strings.VaultMachine}" IsChecked="True" Margin="0,0,0,4"/>
                     <RadioButton x:Name="PortableRadio" Content="{x:Static p:Strings.VaultPortable}"
@@ -36,7 +35,7 @@
                     </StackPanel>
                 </StackPanel>
 
-                <StackPanel x:Name="PKeys">
+                <StackPanel x:Name="PKeys" Style="{StaticResource StepPanel}">
                     <TextBlock Text="{x:Static p:Strings.ApiKeysTitle}" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
                     <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8"
                                Text="{x:Static p:Strings.ApiKeysHint}"/>
@@ -44,14 +43,14 @@
                     <TextBlock Text="api_hash"/><TextBox Text="{Binding ApiHash, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                 </StackPanel>
 
-                <StackPanel x:Name="PPhone">
+                <StackPanel x:Name="PPhone" Style="{StaticResource StepPanel}">
                     <TextBlock Text="{x:Static p:Strings.PhoneTitle}" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
                     <TextBox Text="{Binding Phone, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                     <TextBlock Style="{StaticResource Hint}" Text="{x:Static p:Strings.PhoneHint}"/>
                     <Button x:Name="BtnQr" Command="{Binding StartQrCommand}" HorizontalAlignment="Left" Padding="10,5" Margin="0,12,0,0"/>
                 </StackPanel>
 
-                <StackPanel x:Name="PQr">
+                <StackPanel x:Name="PQr" Style="{StaticResource StepPanel}">
                     <TextBlock x:Name="QrTitle" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8"/>
                     <TextBlock x:Name="QrHint" Style="{StaticResource Hint}" Margin="0,0,0,8"/>
                     <Border Background="White" HorizontalAlignment="Center" Padding="4">
@@ -59,17 +58,17 @@
                     </Border>
                 </StackPanel>
 
-                <StackPanel x:Name="PCode">
+                <StackPanel x:Name="PCode" Style="{StaticResource StepPanel}">
                     <TextBlock Text="{x:Static p:Strings.CodeTitle}" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
                     <TextBox Text="{Binding Code, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                 </StackPanel>
 
-                <StackPanel x:Name="PPassword">
+                <StackPanel x:Name="PPassword" Style="{StaticResource StepPanel}">
                     <TextBlock Text="{x:Static p:Strings.TwoFaTitle}" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
                     <PasswordBox x:Name="TwoFa"/>
                 </StackPanel>
 
-                <StackPanel x:Name="PDone">
+                <StackPanel x:Name="PDone" Style="{StaticResource StepPanel}">
                     <TextBlock Text="{x:Static p:Strings.DoneTitle}" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,12"/>
                     <TextBlock Style="{StaticResource Hint}" Text="{x:Static p:Strings.DoneHint}"/>
                 </StackPanel>

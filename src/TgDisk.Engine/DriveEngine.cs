@@ -381,8 +381,21 @@ public sealed class DriveEngine : IAsyncDisposable
             var ch = await ResolveChannelAsync(chunk.ChannelId).ConfigureAwait(false);
             var loc = new DocLocation(chunk.DocumentId, chunk.AccessHash, chunk.FileReference, chunk.DcId, stored, ch, chunk.MessageId);
             var buf = new byte[blockLen];
-            int got = await _tg.ReadBlockAsync(loc, blockStart, buf, CancellationToken.None).ConfigureAwait(false);
-            if (got != blockLen) throw new IOException($"Blok to'liq o'qilmadi ({got}/{blockLen}).");
+            // Windows .exe ni ochganda sahifa o'qishlari xatoni kechirmaydi ("fayl tizimi tanilmadi"): vaqtinchalik xatolarda qayta uramiz
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    int got = await _tg.ReadBlockAsync(loc, blockStart, buf, CancellationToken.None).ConfigureAwait(false);
+                    if (got != blockLen) throw new IOException($"Blok to'liq o'qilmadi ({got}/{blockLen}).");
+                    break;
+                }
+                catch (Exception e) when (attempt < 3 && e is not OperationCanceledException)
+                {
+                    Log?.Invoke($"Blok o'qish xatosi (urinish {attempt}/3, hujjat {key.Doc}, blok {key.Block}): {e.GetType().Name}: {e.Message}");
+                    await Task.Delay(attempt * 700).ConfigureAwait(false);
+                }
+            }
             _cache.Put(key.Doc, key.Block, buf);
             return buf;
         }

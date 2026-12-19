@@ -171,6 +171,12 @@ public sealed class FakeTelegramGateway : ITelegramGateway
         return Task.CompletedTask;
     }
 
+    public Task<IReadOnlySet<int>> GetExistingMessageIdsAsync(ChannelRef channel, IReadOnlyList<int> ids, CancellationToken ct)
+    {
+        RequireLogin(); Inject();
+        lock (_gate) return Task.FromResult<IReadOnlySet<int>>(_messages[channel.Id].Where(m => ids.Contains(m.Id)).Select(m => m.Id).ToHashSet());
+    }
+
     public Task PinAsync(ChannelRef channel, int messageId, CancellationToken ct)
     {
         RequireLogin(); Inject();

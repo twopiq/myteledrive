@@ -19,6 +19,8 @@ public sealed record AppConfig
     public bool ImportChannelFiles { get; init; } = true;
     /// <summary>Fayl to'liq o'qib bo'lingach (nusxalash tugagach) uning kesh bloklari o'chirilsin.</summary>
     public bool EvictCacheAfterRead { get; init; } = true;
+    /// <summary>Telegram kanalida qo'lda o'chirilgan fayl diskdan ham olib tashlansin (sinxronlashda tekshiriladi).</summary>
+    public bool RemoveDeletedFromTelegram { get; init; } = true;
     public int CacheMaxGiB { get; init; } = 2;
     public int ReadAheadMiB { get; init; } = 8;
     public int FlushDelaySeconds { get; init; } = 5;

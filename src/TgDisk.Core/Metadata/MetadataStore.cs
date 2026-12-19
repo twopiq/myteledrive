@@ -217,6 +217,12 @@ public sealed class MetadataStore : IDisposable
         }
     }
 
+    /// <summary>O'chirilmagan, kontenti (Telegram xabarlari) bor fayllar.</summary>
+    public IReadOnlyList<Node> LiveFilesWithContent()
+    {
+        lock (_gate) return _nodes.Values.Where(n => !n.Deleted && n.Kind == NodeKind.File && n.Current is { Chunks.Count: > 0 }).ToList();
+    }
+
     /// <summary>Tombstone qo'yilgan, lekin Telegram'da xabarlari hali o'chirilmagan tugunlar.</summary>
     public IReadOnlyList<Node> DeletedWithContent()
     {

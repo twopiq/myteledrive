@@ -44,6 +44,8 @@ public interface ITelegramGateway : IAsyncDisposable
 
     IAsyncEnumerable<ChannelMessage> ReadHistoryAsync(ChannelRef channel, int minId, CancellationToken ct);
     Task DeleteMessagesAsync(ChannelRef channel, IReadOnlyList<int> messageIds, CancellationToken ct);
+    /// <summary>Berilgan xabar ID'laridan kanalda HALI MAVJUDLARINI qaytaradi (o'chirilganlari yo'q). Xato bo'lsa istisno — hech qachon "yo'q" deb taxmin qilinmaydi.</summary>
+    Task<IReadOnlySet<int>> GetExistingMessageIdsAsync(ChannelRef channel, IReadOnlyList<int> messageIds, CancellationToken ct);
     Task PinAsync(ChannelRef channel, int messageId, CancellationToken ct);
 }
 

@@ -335,6 +335,7 @@ public sealed class AppController : ObservableObject
         {
             await _fs.FlushAllAsync().ConfigureAwait(false);
             await _engine.RunOutboxAsync(ct).ConfigureAwait(false);
+            if (Config.RemoveDeletedFromTelegram) await _engine.RemoveVanishedAsync(ct).ConfigureAwait(false);
             if (Config.ImportChannelFiles) await _engine.ImportForeignAsync(ct).ConfigureAwait(false);
             Message = null;
             await SyncIndexAsync(ct).ConfigureAwait(false);
@@ -369,6 +370,7 @@ public sealed class AppController : ObservableObject
         {
             await _engine.RunOutboxAsync(ct).ConfigureAwait(false);
             await _engine.PurgeDeletedAsync(ct).ConfigureAwait(false); // o'chirilgan fayllarni Telegram'dan ham tozalash
+            if (Config.RemoveDeletedFromTelegram) await _engine.RemoveVanishedAsync(ct).ConfigureAwait(false); // Telegram'da o'chirilganlar diskdan ham ketadi
             if (Config.ImportChannelFiles) await _engine.ImportForeignAsync(ct).ConfigureAwait(false); // kanalga forward qilingan fayllar
             await SyncIndexAsync(ct).ConfigureAwait(false);
         }

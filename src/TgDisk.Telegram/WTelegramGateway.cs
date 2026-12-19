@@ -229,6 +229,22 @@ public sealed class WTelegramGateway : ITelegramGateway
             catch (RpcException e) { throw Map(e); }
         }, ct);
 
+    public async Task<IReadOnlySet<int>> GetExistingMessageIdsAsync(ChannelRef ch, IReadOnlyList<int> ids, CancellationToken ct)
+    {
+        var found = new HashSet<int>();
+        for (int i = 0; i < ids.Count; i += 100) // Telegram: bir so'rovda ko'pi bilan 100 ta
+        {
+            var batch = ids.Skip(i).Take(100).Select(id => (InputMessage)new InputMessageID { id = id }).ToArray();
+            var res = await _policy.ExecuteAsync(async () =>
+            {
+                try { return await _client.Channels_GetMessages(InChannel(ch), batch).ConfigureAwait(false); }
+                catch (RpcException e) { throw Map(e); }
+            }, ct).ConfigureAwait(false);
+            foreach (var m in res.Messages.OfType<Message>()) found.Add(m.id); // MessageEmpty = o'chirilgan
+        }
+        return found;
+    }
+
     public Task PinAsync(ChannelRef ch, int messageId, CancellationToken ct) =>
         _policy.ExecuteAsync(async () =>
         {

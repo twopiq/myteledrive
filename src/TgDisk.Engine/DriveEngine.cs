@@ -109,6 +109,41 @@ public sealed class DriveEngine : IAsyncDisposable
         return added;
     }
 
+    /// <summary>
+    /// Telegram'da (qo'lda) o'chirib yuborilgan fayllarni diskdan ham olib tashlaydi: fayl bo'laklaridan birortasining xabari kanalda
+    /// qolmagan bo'lsa, fayl o'chirilgan deb belgilanadi (qolgan bo'laklari ham tozalanadi). Xato bo'lsa hech narsa o'chirilmaydi.
+    /// Qaytadi: diskdan olib tashlangan fayllar soni.
+    /// </summary>
+    public async Task<int> RemoveVanishedAsync(CancellationToken ct = default)
+    {
+        var files = _meta.LiveFilesWithContent()
+            .Where(n => !_staging.ContainsKey(n.Id) && !_outbox.Pending.Contains(n.Id)).ToList(); // yuklanayotganlarga tegmaymiz
+        if (files.Count == 0) return 0;
+
+        var existing = new Dictionary<long, HashSet<int>>();
+        foreach (var g in files.SelectMany(n => n.Current!.Chunks).GroupBy(c => c.ChannelId))
+        {
+            var ch = await ResolveChannelAsync(g.Key).ConfigureAwait(false);
+            var ids = g.Select(c => c.MessageId).Distinct().ToList();
+            existing[g.Key] = [.. await _tg.GetExistingMessageIdsAsync(ch, ids, ct).ConfigureAwait(false)];
+        }
+
+        var gone = files.Where(n => n.Current!.Chunks.Any(c => !existing[c.ChannelId].Contains(c.MessageId))).ToList();
+        // himoya: hamma narsa "yo'q" ko'rinsa — bu kanal/ruxsat muammosi bo'lishi mumkin, hech narsani o'chirmaymiz
+        if (gone.Count == files.Count && files.Count >= 5) { Log?.Invoke("Telegram'da barcha fayl xabarlari yo'q ko'rindi — ehtimol kanal/ruxsat muammosi, diskdan o'chirilmadi."); return 0; }
+
+        int removed = 0;
+        foreach (var n in gone)
+        {
+            var cur = _meta.Get(n.Id);
+            if (cur is null || cur.Current?.Version != n.Current!.Version || _staging.ContainsKey(n.Id) || _outbox.Pending.Contains(n.Id)) continue; // oraliqda o'zgargan
+            _meta.Delete(n.Id); // Current saqlanadi: PurgeDeletedAsync qolgan bo'laklarni kanaldan o'chiradi
+            removed++;
+        }
+        if (removed > 0) Log?.Invoke($"Telegram'dan o'chirilgan {removed} ta fayl diskdan ham olib tashlandi.");
+        return removed;
+    }
+
     private static string? SanitizeName(string? n)
     {
         if (string.IsNullOrWhiteSpace(n)) return null;

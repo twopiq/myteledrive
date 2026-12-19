@@ -27,6 +27,19 @@ public sealed class WinFspDriveHost(Action<string>? log = null) : IVirtualDriveH
             var drive = options.DriveLetter.TrimEnd('\\');
             if (!drive.EndsWith(':')) drive += ':';
 
+            // 0) Administrator sifatida ishga tushirilgan bo'lsa: Mount Manager orqali global disk (`\\.\T:`) — GetFinalPathNameByHandle to'liq ishlaydi.
+            if (IsAdministrator() && !string.Equals(Environment.GetEnvironmentVariable("TGDISK_MOUNT_STYLE"), "local", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var g = new FileSystemHost(new WinFspFileSystem(fs, options, log));
+                    int gs = g.MountEx(@"\\.\" + drive, 0, null, false, options.DebugLogFlags);
+                    if (gs >= 0) { _host = g; _fs = fs; log?.Invoke($"Disk {drive} ulandi (global rejim, administrator)."); return; }
+                    g.Dispose(); log?.Invoke($"Global rejimda mount xatosi (0x{gs:X8}) — tarmoq rejimi sinab ko'riladi.");
+                }
+                catch (Exception e) { log?.Invoke($"Global rejim ishlamadi ({e.GetType().Name}: {e.Message})."); }
+            }
+
             // 1) Tarmoq diski rejimi (standart): `\\tgdisk\drive` UNC + disk harfi. Mahalliy (DefineDosDevice) harf GetFinalPathNameByHandle'da
             //    1005 "fayl tizimi tanilmadi" beradi va Explorer .exe ni ishga tushira olmaydi; tarmoq diski bunday emas.
             //    TGDISK_MOUNT_STYLE=local — eski usul. Muvaffaqiyatsiz bo'lsa avtomatik eski usulga qaytiladi.
@@ -44,6 +57,12 @@ public sealed class WinFspDriveHost(Action<string>? log = null) : IVirtualDriveH
             _host = host; _fs = fs;
             log?.Invoke($"Disk {drive} ulandi (mahalliy rejim: .exe ni to'g'ridan-to'g'ri ochish ishlamasligi mumkin).");
         }, ct);
+    }
+
+    private static bool IsAdministrator()
+    {
+        try { using var id = System.Security.Principal.WindowsIdentity.GetCurrent(); return new System.Security.Principal.WindowsPrincipal(id).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); }
+        catch { return false; }
     }
 
     private bool TryMountNetwork(DriveFileSystem fs, MountOptions options, string drive)

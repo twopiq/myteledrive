@@ -1,6 +1,7 @@
 <Window x:Class="TgDisk.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:p="clr-namespace:TgDisk.Presentation;assembly=TgDisk.Presentation"
         Title="TgDisk" Width="480" Height="330" WindowStartupLocation="CenterScreen">
     <Grid Margin="20">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -10,17 +11,17 @@
         </StackPanel>
         <TextBlock x:Name="Info" Grid.Row="1" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="#555"/>
         <TextBlock Grid.Row="2" Margin="0,14,0,0" TextWrapping="Wrap" Foreground="#C0392B" x:Name="Notice" Visibility="Collapsed"
-                   Text="Telegram zaxira nusxa xizmati emas — fayllarni faqat shu yerda saqlamang."/>
+                   Text="{x:Static p:Strings.MainNotice}"/>
         <WrapPanel Grid.Row="3" HorizontalAlignment="Right" Margin="0,12,0,0">
             <WrapPanel.Resources><Style TargetType="Button"><Setter Property="Padding" Value="10,5"/><Setter Property="Margin" Value="6,4,0,0"/></Style></WrapPanel.Resources>
-            <Button x:Name="BtnWinFspPage" Content="WinFsp sahifasi" Click="OnWinFspPage" Visibility="Collapsed"/>
-            <Button x:Name="BtnWinFspMsi" Content="MSI'ni tanlab o'rnatish (UAC)" Click="OnWinFspMsi" Visibility="Collapsed"/>
-            <Button x:Name="BtnRetry" Content="Qayta urinish" Click="OnRetry" Visibility="Collapsed"/>
-            <Button x:Name="BtnLogin" Content="Kirish" Click="OnLogin" Visibility="Collapsed"/>
-            <Button x:Name="BtnDrive" Content="Diskni ochish" Click="OnOpenDrive"/>
-            <Button x:Name="BtnSync" Content="Hozir sinxronlash" Click="OnSync"/>
-            <Button x:Name="BtnEnc" Content="Shifrlash…" Click="OnEncryption"/>
-            <Button Content="Chiqish" Click="OnQuit"/>
+            <Button x:Name="BtnWinFspPage" Content="{x:Static p:Strings.WinFspPage}" Click="OnWinFspPage" Visibility="Collapsed"/>
+            <Button x:Name="BtnWinFspMsi" Content="{x:Static p:Strings.WinFspMsi}" Click="OnWinFspMsi" Visibility="Collapsed"/>
+            <Button x:Name="BtnRetry" Content="{x:Static p:Strings.Retry}" Click="OnRetry" Visibility="Collapsed"/>
+            <Button x:Name="BtnLogin" Content="{x:Static p:Strings.Login}" Click="OnLogin" Visibility="Collapsed"/>
+            <Button x:Name="BtnDrive" Content="{x:Static p:Strings.TrayOpenDrive}" Click="OnOpenDrive"/>
+            <Button x:Name="BtnSync" Content="{x:Static p:Strings.TraySync}" Click="OnSync"/>
+            <Button x:Name="BtnEnc" Content="{x:Static p:Strings.BtnEncryption}" Click="OnEncryption"/>
+            <Button Content="{x:Static p:Strings.TrayQuit}" Click="OnQuit"/>
         </WrapPanel>
     </Grid>
 </Window>

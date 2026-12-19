@@ -21,7 +21,7 @@ public partial class App : Application
         try { await StartAsync(); }
         catch (Exception ex)
         {
-            MessageBox.Show("Ishga tushirishda xato: " + LogRedactor.Redact(ex.Message), "TgDisk", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(Strings.StartupError + LogRedactor.Redact(ex.Message), "TgDisk", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
         }
     }
@@ -65,8 +65,7 @@ public partial class App : Application
         catch (UnauthorizedAccessException)
         {
             var r = MessageBox.Show(
-                "Dastur papkasiga yozib bo'lmaydi (masalan, Program Files yoki faqat o'qiladigan USB).\n\n" +
-                "Ma'lumotlarni %LOCALAPPDATA%\\TgDisk papkasida saqlaymizmi? (Bu portable emas.)",
+                Strings.FolderNotWritable,
                 "TgDisk", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             return r == MessageBoxResult.Yes ? PortablePaths.Resolve(exeDir, allowFallback: true) : null;
         }

@@ -107,6 +107,58 @@ public static class Strings
         $"WebDAV is running but could not be mapped to a drive letter (is the WebClient service enabled?). Add it in Explorer as a network location: {url}",
         $"WebDAV работает, но не подключён к букве диска (включена ли служба WebClient?). Добавьте как сетевое расположение в проводнике: {url}");
 
+    // XAML yorliqlari
+    public static string EncTitle => T("TgDisk — shifrlash", "TgDisk — encryption", "TgDisk — шифрование");
+    public static string EncInfo => T("AES-256-GCM: fayl nomlari va tarkibi Telegram'da ko'rinmaydi. Parol yoki tiklash kalitini yo'qotsangiz, shifrlangan fayllarni qaytarib bo'lmaydi.", "AES-256-GCM: file names and contents are not visible in Telegram. If you lose the password or the recovery key, encrypted files cannot be recovered.", "AES-256-GCM: имена и содержимое файлов не видны в Telegram. Если вы потеряете пароль и ключ восстановления, зашифрованные файлы не восстановить.");
+    public static string EncPasswordLabel => T("Shifrlash paroli", "Encryption password", "Пароль шифрования");
+    public static string RepeatPassword => T("Parolni takrorlang", "Repeat the password", "Повторите пароль");
+    public static string EncEnableBtn => T("Shifrlashni yoqish", "Enable encryption", "Включить шифрование");
+    public static string EncOtherDevice => T("Boshqa qurilmada allaqachon yoqilganmi? Shu parolni kiriting:", "Already enabled on another device? Enter that password:", "Уже включено на другом устройстве? Введите тот же пароль:");
+    public static string EncRestoreBtn => T("Kalitni kanaldan tiklash", "Restore key from channel", "Восстановить ключ из канала");
+    public static string EncNewFiles => T("Yangi fayllarni shifrlash", "Encrypt new files", "Шифровать новые файлы");
+    public static string EncCurrentPassword => T("Joriy parol", "Current password", "Текущий пароль");
+    public static string EncNewPasswordLabel => T("Yangi parol (o'zgartirish uchun)", "New password (to change it)", "Новый пароль (для смены)");
+    public static string EncShowKeyBtn => T("Tiklash kalitini ko'rsatish", "Show recovery key", "Показать ключ восстановления");
+    public static string EncChangeBtn => T("Parolni o'zgartirish", "Change password", "Сменить пароль");
+    public static string EncKeyTitle => T("Tiklash kaliti — qog'ozga yozib, xavfsiz joyda saqlang:", "Recovery key — write it down and keep it safe:", "Ключ восстановления — запишите и храните в надёжном месте:");
+    public static string MainNotice => T("Telegram zaxira nusxa xizmati emas — fayllarni faqat shu yerda saqlamang.", "Telegram is not a backup service — do not keep files only here.", "Telegram — не сервис резервного копирования: не храните файлы только здесь.");
+    public static string WinFspPage => T("WinFsp sahifasi", "WinFsp page", "Страница WinFsp");
+    public static string WinFspMsi => T("MSI'ni tanlab o'rnatish (UAC)", "Pick an MSI and install (UAC)", "Выбрать MSI и установить (UAC)");
+    public static string Retry => T("Qayta urinish", "Retry", "Повторить");
+    public static string BtnEncryption => T("Shifrlash…", "Encryption…", "Шифрование…");
+    public static string UnlockTitle => T("TgDisk — vaultni ochish", "TgDisk — unlock vault", "TgDisk — разблокировка хранилища");
+    public static string UnlockPrompt => T("Vault parolini kiriting", "Enter the vault password", "Введите пароль хранилища");
+    public static string Unlock => T("Ochish", "Unlock", "Открыть");
+    public static string WizTitle => T("TgDisk — kirish", "TgDisk — sign in", "TgDisk — вход");
+    public static string Welcome => T("Xush kelibsiz", "Welcome", "Добро пожаловать");
+    public static string AcceptWarnings => T("Ogohlantirishlarni o'qidim va qabul qilaman", "I have read and accept the warnings", "Я прочитал(а) предупреждения и принимаю их");
+    public static string StoreSecrets => T("Sirlarni saqlash", "Storing secrets", "Хранение секретов");
+    public static string VaultMachine => T("Shu kompyuterda eslab qol (tavsiya, parolsiz)", "Remember on this computer (recommended, no password)", "Запомнить на этом компьютере (рекомендуется, без пароля)");
+    public static string VaultPortable => T("Portable: parol bilan himoyalangan (USB'da istalgan kompyuterda)", "Portable: password-protected (works on any computer from USB)", "Portable: защищено паролем (работает на любом компьютере с USB)");
+    public static string PasswordMin8 => T("Parol (kamida 8 belgi)", "Password (at least 8 characters)", "Пароль (не менее 8 символов)");
+    public static string ForgotWarning => T("Parolni unutsangiz, sessiya va kalitlarni tiklab bo'lmaydi.", "If you forget the password, the session and keys cannot be recovered.", "Если вы забудете пароль, сессию и ключи восстановить нельзя.");
+    public static string ApiKeysTitle => T("Telegram API kalitlari", "Telegram API keys", "Ключи Telegram API");
+    public static string ApiKeysHint => T("my.telegram.org → API development tools orqali O'ZINGIZNING kalitlaringizni oling. Rasmiy Telegram ilovalari kalitlarini ishlatmang.", "Get YOUR OWN keys at my.telegram.org → API development tools. Do not use the keys of official Telegram apps.", "Получите СВОИ ключи на my.telegram.org → API development tools. Не используйте ключи официальных приложений Telegram.");
+    public static string PhoneTitle => T("Telefon raqami", "Phone number", "Номер телефона");
+    public static string PhoneHint => T("Xalqaro formatda, masalan +998901234567. Kod Telegram ilovangizga keladi.", "In international format, e.g. +998901234567. The code arrives in your Telegram app.", "В международном формате, например +998901234567. Код придёт в приложение Telegram.");
+    public static string CodeTitle => T("Tasdiqlash kodi", "Verification code", "Код подтверждения");
+    public static string TwoFaTitle => T("2FA (ikki bosqichli) paroli", "2FA (two-step) password", "Пароль 2FA (двухэтапный)");
+    public static string DoneTitle => T("Tayyor!", "Done!", "Готово!");
+    public static string DoneHint => T("Kirish muvaffaqiyatli. Disk ulanadi; dastur tray'da ishlashda davom etadi.", "Signed in. The drive will be mounted; the app keeps running in the tray.", "Вход выполнен. Диск будет подключён; приложение продолжит работу в трее.");
+    public static string Back => T("Orqaga", "Back", "Назад");
+
+    public static string StartupError => T("Ishga tushirishda xato: ", "Startup error: ", "Ошибка запуска: ");
+    public static string FolderNotWritable => T("Dastur papkasiga yozib bo'lmaydi (masalan, Program Files yoki faqat o'qiladigan USB).\n\nMa'lumotlarni %LOCALAPPDATA%\\TgDisk papkasida saqlaymizmi? (Bu portable emas.)",
+        "The app folder is not writable (e.g. Program Files or a read-only USB drive).\n\nStore data in %LOCALAPPDATA%\\TgDisk instead? (This is not portable.)",
+        "В папку приложения нельзя писать (например, Program Files или USB только для чтения).\n\nХранить данные в %LOCALAPPDATA%\\TgDisk? (Это не portable.)");
+    public static string PickMsiTitle => T("winfsp-*.msi faylini tanlang", "Select the winfsp-*.msi file", "Выберите файл winfsp-*.msi");
+    public static string WinFspInstallTitle => T("WinFsp o'rnatish", "Install WinFsp", "Установка WinFsp");
+    public static string WinFspInstallConfirm(string file, string sha) => T(
+        $"WinFsp drayveri tizimga o'rnatiladi (administrator ruxsati bir marta so'raladi).\n\nFayl: {file}\nSHA-256: {sha}\n\nFaylni faqat rasmiy manbadan (winfsp.dev / github.com/winfsp/winfsp) yuklab olganingizga ishonch hosil qiling.",
+        $"The WinFsp driver will be installed system-wide (administrator approval is requested once).\n\nFile: {file}\nSHA-256: {sha}\n\nMake sure you downloaded it from an official source (winfsp.dev / github.com/winfsp/winfsp).",
+        $"Драйвер WinFsp будет установлен в систему (разрешение администратора запрашивается один раз).\n\nФайл: {file}\nSHA-256: {sha}\n\nУбедитесь, что файл скачан из официального источника (winfsp.dev / github.com/winfsp/winfsp).");
+    public static string InstallFailed => T("O'rnatish bajarilmadi yoki bekor qilindi.", "Installation failed or was cancelled.", "Установка не выполнена или отменена.");
+
     // Shifrlash oynasi
     public static string EncPasswordShort => T("Parol kamida 8 belgi bo'lsin.", "Use at least 8 characters.", "Пароль не короче 8 символов.");
     public static string EncEnabledNote => T("Yoqildi. Tiklash kalitini hoziroq yozib oling!", "Enabled. Write down the recovery key now!", "Включено. Запишите ключ восстановления сейчас!");

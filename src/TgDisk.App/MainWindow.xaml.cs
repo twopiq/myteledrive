@@ -51,17 +51,16 @@ public partial class MainWindow : Window
 
     private async void OnWinFspMsi(object s, RoutedEventArgs e)
     {
-        var dlg = new OpenFileDialog { Filter = "WinFsp MSI|*.msi", Title = "winfsp-*.msi faylini tanlang" };
+        var dlg = new OpenFileDialog { Filter = "WinFsp MSI|*.msi", Title = Strings.PickMsiTitle };
         if (dlg.ShowDialog(this) != true) return;
         string sha;
         await using (var fs = System.IO.File.OpenRead(dlg.FileName)) sha = Convert.ToHexString(await SHA256.HashDataAsync(fs));
         var ok = MessageBox.Show(this,
-            "WinFsp drayveri tizimga o'rnatiladi (administrator ruxsati bir marta so'raladi).\n\n" +
-            $"Fayl: {dlg.FileName}\nSHA-256: {sha}\n\nFaylni faqat rasmiy manbadan (winfsp.dev / github.com/winfsp/winfsp) yuklab olganingizga ishonch hosil qiling.",
-            "WinFsp o'rnatish", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+            Strings.WinFspInstallConfirm(dlg.FileName, sha),
+            Strings.WinFspInstallTitle, MessageBoxButton.OKCancel, MessageBoxImage.Warning);
         if (ok != MessageBoxResult.OK) return;
         if (await WinFspLocator.InstallElevatedAsync(dlg.FileName, default)) await _c.RetryAsync();
-        else MessageBox.Show(this, "O'rnatish bajarilmadi yoki bekor qilindi.", "WinFsp", MessageBoxButton.OK, MessageBoxImage.Error);
+        else MessageBox.Show(this, Strings.InstallFailed, "WinFsp", MessageBoxButton.OK, MessageBoxImage.Error);
     }
 
     private async void OnRetry(object s, RoutedEventArgs e) => await _c.RetryAsync();

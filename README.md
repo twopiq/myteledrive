@@ -14,11 +14,12 @@ Telegram'ni Windows diskiga aylantiruvchi portable C#/.NET 10 dastur (reja: Tele
 | 6 | ✅ | Shifrlash ulandi: segmentli AES-256-GCM yuklash/o'qish (tasodifiy `.bin` nomlar, caption'da nom yo'q), `KeyBundle` (Argon2id parol, parolni o'zgartirish, tiklash kaliti), shifrlangan indeks/jurnal (`IndexProtector`), `EncryptionWindow` |
 | 7 | ✅ | Ko'p qurilma sinxronlash: indeks snapshot'i kanalga yuklanadi (pin, shifrlangan), HLC bo'yicha birlashtirish (`MetadataStore.Merge`: LWW, tombstone, sikl/yetim/nom to'qnashuvi tuzatiladi), yangi qurilmada kalitni kanal bundle'idan parol bilan tiklash |
 | 8 | ✅ | Davriy fon sinxronlash (`SyncIntervalSeconds`, standart 300 s), kanalni inkremental skanerlash, WPF'da "Kalitni kanaldan tiklash" |
-| 9 | ✅ | Lokalizatsiya uz/en/ru (`Strings`, `AppConfig.Language`; XAML'dagi statik yorliqlar hali o'zbekcha), portable nashr profili (`dotnet publish src/TgDisk.App -p:PublishProfile=portable-win-x64`, Windows'da tekshirilmagan) |
+| 9 | ✅ | Lokalizatsiya uz/en/ru (`Strings`, `AppConfig.Language`; XAML ham `{x:Static p:Strings.…}` orqali, qattiq yozilgan matn qolmaganini test tekshiradi), portable nashr profili (`dotnet publish src/TgDisk.App -p:PublishProfile=portable-win-x64`, Windows'da tekshirilmagan) |
 | 10 | ✅ | "Papka = kanal" (`AppConfig.FolderChannels`, standart o'chiq): ildizdagi papka birinchi yuklashda o'z kanalini oladi (nom bo'yicha qayta ochiladi, indeks orqali sinxronlanadi); ko'chirilgan fayllar eski kanaldan o'qiladi. Litsenziya: GPL-3.0-only |
 | 11 | ✅ | Zaxira rejim: WinFsp'siz ichki WebDAV (`TgDisk.Mount.WebDav`, 127.0.0.1 + tasodifiy token, PROPFIND/GET-Range/PUT/MKCOL/MOVE/DELETE/LOCK), `net use` bilan administratorsiz disk harfiga ulanadi; `AppConfig.MountMode` = auto/winfsp/webdav. Windows'da sinalmagan: WebClient xizmati va 50 MB fayl limiti (`FileSizeLimitInBytes`) |
 | 12 | ✅ | QR bilan kirish: `ITelegramGateway.QrLoginStepAsync` (WTelegram `LoginWithQRCode`, 2FA bilan), wizard'da "QR bilan kirish" (QRCoder, MIT), vault'da `phone=qr` belgisi. Haqiqiy Telegram bilan sinalmagan |
-| 13+ | ⏳ | Kod imzosi, XAML lokalizatsiyasi, Cloud Files API rejimi, ichki fayl menejeri |
+| 13 | ✅ | XAML va oyna xabarlari to'liq uz/en/ru (til ilova ishga tushganda bir marta tanlanadi) |
+| 14+ | ⏳ | Kod imzosi, Cloud Files API rejimi, ichki fayl menejeri, tilni ishlayotganda almashtirish |
 
 ## Ishlatish
 

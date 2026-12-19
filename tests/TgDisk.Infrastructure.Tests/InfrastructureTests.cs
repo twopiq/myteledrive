@@ -1,0 +1,124 @@
+using TgDisk.Core.Crypto;
+using TgDisk.Infrastructure;
+
+namespace TgDisk.Infrastructure.Tests;
+
+public class LogRedactorTests
+{
+    [Theory]
+    [InlineData("login +998901234567 ok", "+998*******67")]
+    [InlineData("api_hash=0123456789abcdef0123456789abcdef", "api_hash=***")]
+    [InlineData("hash 0123456789abcdef0123456789abcdef end", "hash *** end")]
+    [InlineData("2fa: hunter2 kiritildi", "2fa: ***")]
+    [InlineData("code=12345", "code=***")]
+    [InlineData("password = \"my secret\"", "password = ***")]
+    public void Masks_Secrets(string input, string expectedFragment) =>
+        Assert.Contains(expectedFragment, LogRedactor.Redact(input));
+
+    [Fact]
+    public void LeavesOrdinaryTextAlone() =>
+        Assert.Equal("Yuklash tugadi: 5 GB", LogRedactor.Redact("Yuklash tugadi: 5 GB"));
+
+    [Fact]
+    public void NoSecretSurvives()
+    {
+        var o = LogRedactor.Redact("+998901234567 api_hash=0123456789abcdef0123456789abcdef password=Qwerty1");
+        Assert.DoesNotContain("0123456789abcdef", o);
+        Assert.DoesNotContain("Qwerty1", o);
+        Assert.DoesNotContain("9012345", o);
+    }
+}
+
+public class PortablePathsTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "tgp-" + Guid.NewGuid().ToString("N"));
+    public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
+
+    [Fact]
+    public void CreatesDataFolderBesideExe()
+    {
+        var p = PortablePaths.Resolve(_dir);
+        Assert.False(p.UsingFallback);
+        Assert.Equal(Path.Combine(_dir, "TgDisk-data"), p.Root);
+        Assert.True(Directory.Exists(p.Logs) && Directory.Exists(p.Staging) && Directory.Exists(p.BlockCache));
+    }
+
+    [Fact]
+    public void Unwritable_WithoutConsent_Throws()
+    {
+        var file = Path.Combine(_dir, "f"); Directory.CreateDirectory(_dir); File.WriteAllText(file, "x");
+        Assert.Throws<UnauthorizedAccessException>(() => PortablePaths.Resolve(file)); // "papka" aslida fayl
+    }
+
+    [Fact]
+    public void Unwritable_WithConsent_UsesFallback()
+    {
+        var file = Path.Combine(_dir, "f"); Directory.CreateDirectory(_dir); File.WriteAllText(file, "x");
+        var p = PortablePaths.Resolve(file, true, Path.Combine(_dir, "fb"));
+        Assert.True(p.UsingFallback);
+    }
+}
+
+public class SingleInstanceTests
+{
+    [Fact]
+    public void SecondInstanceForSameDir_IsNotFirst()
+    {
+        var d = Path.Combine(Path.GetTempPath(), "si-" + Guid.NewGuid().ToString("N"));
+        using var a = new SingleInstance(d);
+        Assert.True(a.IsFirst);
+        // Mutex bir xil oqimda qayta kirish mumkin; boshqa oqimdan tekshiramiz
+        bool second = true;
+        var t = new Thread(() => { using var b = new SingleInstance(d); second = b.IsFirst; });
+        t.Start(); t.Join();
+        Assert.False(second);
+    }
+}
+
+public class PasswordVaultTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "v-" + Guid.NewGuid().ToString("N"));
+    private string VaultPath => Path.Combine(_dir, "vault.bin");
+    private static readonly Argon2Params Fast = new(1024, 1, 1);
+    public PasswordVaultTests() => Directory.CreateDirectory(_dir);
+    public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
+
+    [Fact]
+    public void SecretsPersist_AndWrongPasswordIsRejected()
+    {
+        var v = new PasswordVault(VaultPath, Fast);
+        v.Create("parol123");
+        v.Set("api_hash", "deadbeef");
+        v.Lock();
+
+        var v2 = new PasswordVault(VaultPath);
+        Assert.False(v2.TryUnlock("xato"));
+        Assert.True(v2.TryUnlock("parol123"));
+        Assert.Equal("deadbeef", v2.Get("api_hash"));
+    }
+
+    [Fact]
+    public void SecretsAreNotStoredInPlaintext()
+    {
+        var v = new PasswordVault(VaultPath, Fast);
+        v.Create("p"); v.Set("api_hash", "SUPER-SECRET-VALUE");
+        Assert.DoesNotContain("SUPER-SECRET-VALUE", System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(VaultPath)));
+    }
+
+    [Fact]
+    public void TamperedFile_FailsToUnlock()
+    {
+        var v = new PasswordVault(VaultPath, Fast);
+        v.Create("p"); v.Set("k", "v");
+        var raw = File.ReadAllBytes(VaultPath); raw[^1] ^= 1; File.WriteAllBytes(VaultPath, raw);
+        Assert.False(new PasswordVault(VaultPath).TryUnlock("p"));
+    }
+
+    [Fact]
+    public void LockedVault_RefusesWrites()
+    {
+        var v = new PasswordVault(VaultPath, Fast);
+        v.Create("p"); v.Lock();
+        Assert.Throws<InvalidOperationException>(() => v.Set("a", "b"));
+    }
+}

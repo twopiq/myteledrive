@@ -1,0 +1,48 @@
+namespace TgDisk.Telegram;
+
+public enum AuthState { NeedPhone, NeedCode, NeedPassword, LoggedIn }
+
+public sealed record ChannelRef(long Id, long AccessHash, string Title);
+
+/// <summary>Hujjatni o'qish uchun kerakli ma'lumot. MessageId/Channel — file_reference eskirganda xabarni qayta olish uchun.</summary>
+public sealed record DocLocation(long DocumentId, long AccessHash, byte[] FileReference, int DcId, long Size,
+    ChannelRef Channel, int MessageId);
+
+public sealed record UploadedDoc(ChannelRef Channel, int MessageId, DocLocation Location, long Size);
+
+public sealed record ChannelMessage(int Id, DateTimeOffset Date, string? Caption, DocLocation? Document, string? FileName);
+
+/// <summary>Telegram bilan ishlash qatlami. Dvigatel faqat shu interfeysni biladi (WTelegramClient/TDLib almashtirilishi mumkin).</summary>
+public interface ITelegramGateway : IAsyncDisposable
+{
+    bool IsPremium { get; }
+
+    /// <summary>Telefon raqami bilan kirishni boshlaydi. Sessiya mavjud bo'lsa LoggedIn qaytadi.</summary>
+    Task<AuthState> BeginLoginAsync(string phone, CancellationToken ct);
+    /// <summary>Kod yoki 2FA parolini yuboradi; keyingi talab qilingan holatni qaytaradi.</summary>
+    Task<AuthState> SubmitLoginAsync(string value, CancellationToken ct);
+
+    /// <summary>Shu nomli shaxsiy kanalni topadi yoki yaratadi.</summary>
+    Task<ChannelRef> EnsureChannelAsync(string title, CancellationToken ct);
+
+    /// <param name="length">Noma'lum bo'lsa null (oqimli yuklash).</param>
+    Task<UploadedDoc> UploadStreamAsync(ChannelRef channel, Stream data, long? length, string fileName,
+        string caption, IProgress<long>? progress, CancellationToken ct);
+
+    /// <summary>1 MiB ga tekislangan blokni o'qiydi (offset % 1 MiB == 0). Qaytgan qiymat — o'qilgan baytlar soni.
+    /// FILE_REFERENCE_EXPIRED bo'lsa gateway ichida xabarni qayta olib, urinishni takrorlaydi.</summary>
+    Task<int> ReadBlockAsync(DocLocation location, long offset, Memory<byte> destination, CancellationToken ct);
+
+    IAsyncEnumerable<ChannelMessage> ReadHistoryAsync(ChannelRef channel, int minId, CancellationToken ct);
+    Task DeleteMessagesAsync(ChannelRef channel, IReadOnlyList<int> messageIds, CancellationToken ct);
+    Task PinAsync(ChannelRef channel, int messageId, CancellationToken ct);
+}
+
+/// <summary>Telegram FLOOD_WAIT_X (X soniya kutish shart).</summary>
+public sealed class TelegramFloodException(int seconds) : Exception($"FLOOD_WAIT_{seconds}")
+{
+    public int Seconds { get; } = seconds;
+}
+
+/// <summary>Vaqtinchalik tarmoq/server xatosi — qayta urinish mumkin.</summary>
+public sealed class TelegramTransientException(string message, Exception? inner = null) : Exception(message, inner);

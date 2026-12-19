@@ -1,0 +1,237 @@
+using System.IO.Compression;
+using System.Text.Json;
+using TgDisk.Core.Models;
+
+namespace TgDisk.Core.Metadata;
+
+/// <summary>
+/// Xotiradagi daraxt + lokal jurnal (JSONL, append-only) + davriy snapshot (gzip).
+/// Har bir o'zgarish avval jurnalga yoziladi (Flush(true)), keyin xotiraga qo'llanadi.
+/// Yuklash: snapshot + jurnalni qayta o'ynash; yarim yozilgan oxirgi qator e'tiborsiz qoldiriladi.
+/// </summary>
+public sealed class MetadataStore : IDisposable
+{
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = false };
+
+    private readonly object _gate = new();
+    private readonly Dictionary<Guid, Node> _nodes = new();
+    private readonly string _journalPath;
+    private readonly string _snapshotPath;
+    private readonly int _snapshotEvery;
+    private readonly Guid _deviceId;
+    private FileStream _journal;
+    private int _opsSinceSnapshot;
+    private Hlc _clock;
+    private readonly Func<DateTimeOffset> _now;
+
+    public MetadataStore(string indexDir, Guid deviceId, int snapshotEvery = 1000, Func<DateTimeOffset>? now = null)
+    {
+        Directory.CreateDirectory(indexDir);
+        _deviceId = deviceId;
+        _snapshotEvery = snapshotEvery;
+        _now = now ?? (() => DateTimeOffset.UtcNow);
+        _snapshotPath = Path.Combine(indexDir, "snapshot.json.gz");
+        _journalPath = Path.Combine(indexDir, $"journal-{deviceId:N}.jsonl");
+        _clock = Hlc.Zero(deviceId);
+        LoadSnapshot();
+        ReplayJournal();
+        _journal = OpenJournal();
+        EnsureRoot();
+    }
+
+    public int Count { get { lock (_gate) return _nodes.Count; } }
+
+    // ---------- o'qish ----------
+    public Node? Get(Guid id) { lock (_gate) return _nodes.GetValueOrDefault(id) is { Deleted: false } n ? n : null; }
+
+    public IReadOnlyList<Node> Children(Guid parentId)
+    {
+        lock (_gate)
+            return _nodes.Values.Where(n => n.ParentId == parentId && !n.Deleted && n.Id != Node.RootId)
+                .OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>"\a\b.txt" yoki "/a/b.txt" yo'lini (katta-kichik harfga befarq) tugunga aylantiradi.</summary>
+    public Node? Resolve(string path)
+    {
+        lock (_gate)
+        {
+            Node cur = _nodes[Node.RootId];
+            foreach (var part in path.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                var next = _nodes.Values.FirstOrDefault(n => n.ParentId == cur.Id && !n.Deleted &&
+                    n.Id != Node.RootId && string.Equals(n.Name, part, StringComparison.OrdinalIgnoreCase));
+                if (next is null) return null;
+                cur = next;
+            }
+            return cur;
+        }
+    }
+
+    // ---------- yozish ----------
+    public Node Create(Guid parentId, string name, NodeKind kind, FileAttributes attrs = 0, long? channelId = null)
+    {
+        lock (_gate)
+        {
+            var parent = Require(parentId);
+            if (parent.Kind != NodeKind.Folder) throw new InvalidOperationException("Ota tugun papka emas.");
+            EnsureNameFree(parentId, name, exceptId: null);
+            var now = _now();
+            _clock = _clock.Tick(now);
+            var node = new Node(Guid.NewGuid(), parentId, name, kind, 0, now, now,
+                attrs | (kind == NodeKind.Folder ? FileAttributes.Directory : FileAttributes.Normal),
+                channelId, null, false, _clock);
+            Apply(node);
+            return node;
+        }
+    }
+
+    /// <summary>Yangi versiya o'rnatiladi (fayl yuklangandan keyin).</summary>
+    public Node SetContent(Guid id, FileVersion version, long size)
+    {
+        lock (_gate)
+        {
+            var n = Require(id);
+            return Update(n with { Current = version, Size = size, Modified = _now() });
+        }
+    }
+
+    public Node Rename(Guid id, Guid newParentId, string newName)
+    {
+        lock (_gate)
+        {
+            var n = Require(id);
+            if (n.Id == Node.RootId) throw new InvalidOperationException("Ildizni o'zgartirib bo'lmaydi.");
+            var parent = Require(newParentId);
+            if (parent.Kind != NodeKind.Folder) throw new InvalidOperationException("Ota tugun papka emas.");
+            if (IsDescendant(newParentId, id)) throw new InvalidOperationException("Papkani o'z ichiga ko'chirib bo'lmaydi.");
+            EnsureNameFree(newParentId, newName, exceptId: id);
+            return Update(n with { ParentId = newParentId, Name = newName, Modified = _now() });
+        }
+    }
+
+    public Node SetAttributes(Guid id, FileAttributes attrs, DateTimeOffset? modified = null)
+    {
+        lock (_gate) { var n = Require(id); return Update(n with { Attributes = attrs, Modified = modified ?? n.Modified }); }
+    }
+
+    /// <summary>Tombstone qo'yadi (papka bo'sh bo'lishi shart).</summary>
+    public Node Delete(Guid id)
+    {
+        lock (_gate)
+        {
+            var n = Require(id);
+            if (n.Id == Node.RootId) throw new InvalidOperationException("Ildizni o'chirib bo'lmaydi.");
+            if (n.Kind == NodeKind.Folder && Children(id).Count > 0) throw new IOException("Papka bo'sh emas.");
+            return Update(n with { Deleted = true, Modified = _now() });
+        }
+    }
+
+    // ---------- ichki ----------
+    private Node Require(Guid id) =>
+        _nodes.GetValueOrDefault(id) is { Deleted: false } n ? n : throw new FileNotFoundException("Tugun topilmadi.");
+
+    private bool IsDescendant(Guid candidate, Guid ancestor)
+    {
+        for (var cur = candidate; cur != Node.RootId;)
+        {
+            if (cur == ancestor) return true;
+            cur = _nodes[cur].ParentId;
+        }
+        return ancestor == Node.RootId;
+    }
+
+    private void EnsureNameFree(Guid parentId, string name, Guid? exceptId)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) >= 0)
+            throw new ArgumentException("Noto'g'ri nom.", nameof(name));
+        if (_nodes.Values.Any(x => x.ParentId == parentId && !x.Deleted && x.Id != Node.RootId && x.Id != exceptId &&
+                                   string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new IOException("Bu nom band.");
+    }
+
+    private Node Update(Node n)
+    {
+        _clock = _clock.Tick(_now());
+        n = n with { Clock = _clock };
+        Apply(n);
+        return n;
+    }
+
+    private void Apply(Node n)
+    {
+        AppendJournal(n);
+        _nodes[n.Id] = n;
+        if (++_opsSinceSnapshot >= _snapshotEvery) WriteSnapshot();
+    }
+
+    private void EnsureRoot()
+    {
+        if (_nodes.ContainsKey(Node.RootId)) return;
+        var now = _now();
+        Apply(new Node(Node.RootId, Node.RootId, "", NodeKind.Folder, 0, now, now,
+            FileAttributes.Directory, null, null, false, _clock));
+    }
+
+    private FileStream OpenJournal() =>
+        new(_journalPath, FileMode.Append, FileAccess.Write, FileShare.Read);
+
+    private void AppendJournal(Node n)
+    {
+        var line = JsonSerializer.SerializeToUtf8Bytes(n, Json);
+        _journal.Write(line);
+        _journal.WriteByte((byte)'\n');
+        _journal.Flush(true);
+    }
+
+    /// <summary>Snapshot'ni atomik yozadi va jurnalni qisqartiradi.</summary>
+    public void WriteSnapshot()
+    {
+        lock (_gate)
+        {
+            var tmp = _snapshotPath + ".tmp";
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var gz = new GZipStream(fs, CompressionLevel.Fastest))
+            {
+                JsonSerializer.Serialize(gz, _nodes.Values.ToList(), Json);
+                gz.Flush();
+                fs.Flush(true);
+            }
+            if (File.Exists(_snapshotPath)) File.Replace(tmp, _snapshotPath, null);
+            else File.Move(tmp, _snapshotPath);
+            _journal.Dispose();
+            File.WriteAllBytes(_journalPath, []);
+            _journal = OpenJournal();
+            _opsSinceSnapshot = 0;
+        }
+    }
+
+    private void LoadSnapshot()
+    {
+        if (!File.Exists(_snapshotPath)) return;
+        using var fs = File.OpenRead(_snapshotPath);
+        using var gz = new GZipStream(fs, CompressionMode.Decompress);
+        var list = JsonSerializer.Deserialize<List<Node>>(gz, Json) ?? [];
+        foreach (var n in list) { _nodes[n.Id] = n; Bump(n); }
+    }
+
+    private void ReplayJournal()
+    {
+        if (!File.Exists(_journalPath)) return;
+        foreach (var line in File.ReadLines(_journalPath))
+        {
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            try
+            {
+                var n = JsonSerializer.Deserialize<Node>(line, Json);
+                if (n is null) continue;
+                _nodes[n.Id] = n; Bump(n); _opsSinceSnapshot++;
+            }
+            catch (JsonException) { break; } // yarim yozilgan oxirgi qator
+        }
+    }
+
+    private void Bump(Node n) { if (n.Clock.CompareTo(_clock) > 0) _clock = n.Clock with { DeviceId = _deviceId }; }
+
+    public void Dispose() { lock (_gate) _journal.Dispose(); }
+}

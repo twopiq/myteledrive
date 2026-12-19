@@ -61,16 +61,30 @@ public partial class EncryptionWindow : Window
 
     private void OnToggleNew(object sender, RoutedEventArgs e) => _c.SetEncryptNewFiles(ChkNew.IsChecked == true);
 
-    private void OnChangePassword(object sender, RoutedEventArgs e)
+    private async void OnChangePassword(object sender, RoutedEventArgs e)
     {
         if (PwNew.Password.Length < 8) { Say(Strings.EncPasswordShort, true); return; }
-        if (_c.ChangeEncryptionPassword(PwOld.Password, PwNew.Password)) { Say(Strings.EncChanged); PwOld.Clear(); PwNew.Clear(); }
-        else Say(Strings.EncWrongCurrent, true);
+        string oldPw = PwOld.Password, newPw = PwNew.Password;
+        IsEnabled = false;
+        try
+        {
+            if (await Task.Run(() => _c.ChangeEncryptionPassword(oldPw, newPw))) { Say(Strings.EncChanged); PwOld.Clear(); PwNew.Clear(); }
+            else Say(Strings.EncWrongCurrent, true);
+        }
+        catch (Exception ex) { Say(ex.Message, true); }
+        finally { IsEnabled = true; }
     }
 
-    private void OnShowKey(object sender, RoutedEventArgs e)
+    private async void OnShowKey(object sender, RoutedEventArgs e)
     {
-        var key = _c.ShowRecoveryKey(PwOld.Password);
-        if (key is null) Say(Strings.EncWrongCurrent, true); else { ShowKey(key); Say(""); }
+        string pw = PwOld.Password;
+        IsEnabled = false;
+        try
+        {
+            var key = await Task.Run(() => _c.ShowRecoveryKey(pw)); // Argon2id og'ir — UI qotmasligi uchun fon oqimida
+            if (key is null) Say(Strings.EncWrongCurrent, true); else { ShowKey(key); Say(""); }
+        }
+        catch (Exception ex) { Say(ex.Message, true); }
+        finally { IsEnabled = true; }
     }
 }

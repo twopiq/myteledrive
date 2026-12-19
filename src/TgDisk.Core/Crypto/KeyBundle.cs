@@ -27,6 +27,7 @@ public sealed record KeyBundle(int V, int MemoryKiB, int Iterations, int Paralle
     /// <summary>Parol noto'g'ri bo'lsa <see cref="CryptographicException"/>.</summary>
     public byte[] Unwrap(string password)
     {
+        if (string.IsNullOrEmpty(password)) throw new CryptographicException("Parol bo'sh.");
         var kek = KeyHierarchy.DeriveKek(password, Salt, new Argon2Params(MemoryKiB, Iterations, Parallelism));
         try { return KeyHierarchy.Unwrap(kek, Wrapped); }
         finally { CryptographicOperations.ZeroMemory(kek); }

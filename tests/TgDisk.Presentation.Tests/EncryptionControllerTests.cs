@@ -43,6 +43,8 @@ public class EncryptionControllerTests
         var (sb, c) = await MountedAsync();
         using var _ = sb;
         var rk = c.EnableEncryption("eski");
+        Assert.Null(c.ShowRecoveryKey("")); // bo'sh parol qulamasligi kerak
+        Assert.False(c.ChangeEncryptionPassword("", "yangi"));
         Assert.False(c.ChangeEncryptionPassword("xato", "yangi"));
         Assert.True(c.ChangeEncryptionPassword("eski", "yangi"));
         Assert.Null(c.ShowRecoveryKey("eski"));

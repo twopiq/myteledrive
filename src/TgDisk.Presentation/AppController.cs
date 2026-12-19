@@ -291,7 +291,7 @@ public sealed class AppController : ObservableObject
     public bool ChangeEncryptionPassword(string oldPassword, string newPassword)
     {
         var bundle = KeyBundle.FromJson(_vault?.Get(KeyBundleName));
-        if (bundle is null || string.IsNullOrEmpty(newPassword)) return false;
+        if (bundle is null || string.IsNullOrEmpty(newPassword) || string.IsNullOrEmpty(oldPassword)) return false;
         try { var nb = bundle.Rewrap(oldPassword, newPassword); _vault!.Set(KeyBundleName, nb.ToJson()); if (_sync is not null) _sync.Bundle = nb; }
         catch (System.Security.Cryptography.CryptographicException) { return false; }
         return true;

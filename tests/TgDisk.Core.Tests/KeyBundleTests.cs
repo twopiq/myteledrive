@@ -103,7 +103,14 @@ public class MetadataStoreProtectionTests : IDisposable
     private static AesGcmIndexProtector Prot(byte b = 7) => new(Enumerable.Repeat(b, 32).ToArray());
 
     private string AllBytesText() =>
-        string.Concat(Directory.GetFiles(_dir).Select(f => System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(f))));
+        string.Concat(Directory.GetFiles(_dir).Select(f => System.Text.Encoding.Latin1.GetString(ReadShared(f))));
+
+    /// <summary>Jurnal yozish uchun ochiq (Windows'da File.ReadAllBytes FileShare.Read bilan to'qnashadi).</summary>
+    private static byte[] ReadShared(string f)
+    {
+        using var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var ms = new MemoryStream(); fs.CopyTo(ms); return ms.ToArray();
+    }
 
     [Fact]
     public void Journal_AndSnapshot_AreEncrypted_AndReopenable()

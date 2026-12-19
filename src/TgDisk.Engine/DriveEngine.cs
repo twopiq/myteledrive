@@ -519,7 +519,14 @@ public sealed class DriveEngine : IAsyncDisposable
             throw;
         }
         finally { if (fileKey is not null) CryptographicOperations.ZeroMemory(fileKey); }
-        _meta.SetContent(node.Id, new FileVersion(version, enc ? "" : sha, enc, null, chunks, prefix), size);
+        try { _meta.SetContent(node.Id, new FileVersion(version, enc ? "" : sha, enc, null, chunks, prefix), size); }
+        catch (FileNotFoundException)
+        {
+            // yuklash paytida fayl o'chirilgan (shu qurilmada yoki boshqa qurilma tombstone'i bilan) — yuklangan bo'laklar yetim qolmasin
+            Log?.Invoke("Yuklash tugadi, lekin fayl o'chirilgan: yuklangan bo'laklar Telegram'dan olib tashlanmoqda.");
+            await TryDeleteAsync(target, chunks.Select(c => c.MessageId).ToList()).ConfigureAwait(false);
+            return;
+        }
         await DeleteVersionMessagesAsync(old, ct).ConfigureAwait(false);
     }
 

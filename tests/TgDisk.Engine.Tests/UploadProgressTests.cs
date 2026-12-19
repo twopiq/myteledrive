@@ -141,4 +141,31 @@ public class UploadRetryTests
         }
         finally { release.TrySetResult(); try { Directory.Delete(dir, true); } catch (IOException) { } }
     }
+
+    /// <summary>Regressiya (Windows logi: "Yuklash xatosi: Tugun topilmadi"): yuklash paytida fayl o'chirilsa — xato emas, yetim bo'laklar tozalanadi.</summary>
+    [Fact]
+    public async Task Node_deleted_during_upload_cleans_up_without_error()
+    {
+        var tg = new TgDisk.Telegram.FakeTelegramGateway();
+        await tg.BeginLoginAsync("+1", default); await tg.SubmitLoginAsync("12345", default);
+        var dir = Path.Combine(Path.GetTempPath(), "dd-" + Guid.NewGuid().ToString("N"));
+        var release = new TaskCompletionSource();
+        try
+        {
+            using var meta = new TgDisk.Core.Metadata.MetadataStore(Path.Combine(dir, "i"), Guid.NewGuid());
+            var ch = await tg.EnsureChannelAsync("TgDisk", default);
+            await using var e = new DriveEngine(meta, tg, ch, new BlockCache(Path.Combine(dir, "c"), 1 << 20),
+                Path.Combine(dir, "s"), Path.Combine(dir, "o.txt"), new EngineOptions(2 << 20, 0), new TgDisk.Telegram.FloodPolicy((_, _) => Task.CompletedTask));
+            var data = new byte[3 << 20]; new Random(3).NextBytes(data);
+            var n = e.CreateFile("c.bin");
+            await e.PrepareWriteAsync(n.Id, true); e.Write(n.Id, 0, data);
+            int calls = 0;
+            tg.UploadGate = async _ => { if (Interlocked.Increment(ref calls) == 2) { meta.Delete(n.Id); } await Task.CompletedTask; };
+            await e.FlushAsync(n.Id); // istisno chiqmasligi kerak
+            int files = 0;
+            await foreach (var m in tg.ReadHistoryAsync(ch, 0, default)) if (m.Document is not null) files++;
+            Assert.Equal(0, files);
+        }
+        finally { release.TrySetResult(); try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
 }

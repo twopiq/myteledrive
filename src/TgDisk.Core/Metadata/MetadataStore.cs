@@ -304,7 +304,7 @@ public sealed class MetadataStore : IDisposable
         {
             using var ms = new MemoryStream();
             using (var gz = new GZipStream(ms, CompressionLevel.Fastest, leaveOpen: true))
-                JsonSerializer.Serialize(gz, (skip is null ? _nodes.Values : _nodes.Values.Where(n => !skip(n))).ToList(), Json);
+                JsonSerializer.Serialize(gz, (skip is null ? _nodes.Values : _nodes.Values.Where(n => !skip(n))).OrderBy(n => n.Id).ToList(), Json);
             return ms.ToArray();
         }
     }

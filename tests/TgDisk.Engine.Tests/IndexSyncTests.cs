@@ -13,6 +13,7 @@ public class IndexSyncTests : IAsyncDisposable
     private readonly FakeTelegramGateway _tg = new();
     private ChannelRef _ch = null!;
     private readonly List<IDisposable> _d = [];
+    private Guid _lastId;
 
     private async Task InitAsync()
     {
@@ -22,7 +23,7 @@ public class IndexSyncTests : IAsyncDisposable
 
     private (MetadataStore Meta, DriveEngine Eng, IndexSync Sync, BlockCache Cache) Device(string name, IIndexProtector? prot = null)
     {
-        var id = Guid.NewGuid();
+        var id = _lastId = Guid.NewGuid();
         var meta = new MetadataStore(Path.Combine(_dir, name, "index"), id, protector: prot);
         var cache = new BlockCache(Path.Combine(_dir, name, "cache"), 64 * Env.MiB);
         var eng = new DriveEngine(meta, _tg, _ch, cache, Path.Combine(_dir, name, "st"), Path.Combine(_dir, name, "ob.txt"),
@@ -56,6 +57,21 @@ public class IndexSyncTests : IAsyncDisposable
         Assert.Equal(1, await IndexMessagesAsync());
         await PutAsync(a.Eng, @"\y.bin", RandomNumberGenerator.GetBytes(1000));
         await a.Sync.PushAsync(); // o'zgardi: yangisi qo'yiladi, eskisi o'chadi
+        Assert.Equal(1, await IndexMessagesAsync());
+    }
+
+    [Fact]
+    public async Task Restarted_device_cleans_all_its_old_index_copies()
+    {
+        await InitAsync();
+        var a = Device("a");
+        await PutAsync(a.Eng, @"\x.bin", RandomSource());
+        await a.Sync.PushAsync();
+        // eski versiya qoldirgan qo'shimcha nusxalarni taqlid qilamiz: bir xil qurilma id bilan yangi IndexSync (qayta ishga tushirish)
+        var again = new IndexSync(a.Meta, _tg, _ch, _lastId, new FloodPolicy((_, _) => Task.CompletedTask));
+        await again.PullAsync(); await again.PushAsync(); await again.PushAsync();
+        await PutAsync(a.Eng, @"\y.bin", RandomSource());
+        await again.PullAsync(); await again.PushAsync();
         Assert.Equal(1, await IndexMessagesAsync());
     }
 

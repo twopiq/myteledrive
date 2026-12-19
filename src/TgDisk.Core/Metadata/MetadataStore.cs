@@ -127,6 +127,45 @@ public sealed class MetadataStore : IDisposable
         }
     }
 
+    /// <summary>Papkani o'z kanaliga bog'laydi (ichidagi yangi fayllar shu kanalga yuklanadi).</summary>
+    public Node SetChannel(Guid folderId, long channelId, string title)
+    {
+        lock (_gate)
+        {
+            var n = Require(folderId);
+            if (n.Kind != NodeKind.Folder || n.Id == Node.RootId) throw new InvalidOperationException("Faqat oddiy papka kanalga bog'lanadi.");
+            return Update(n with { ChannelId = channelId, ChannelTitle = title });
+        }
+    }
+
+    /// <summary>Berilgan kanal ID'sini ishlatadigan papka (kanalni qayta ochish uchun).</summary>
+    public Node? FindByChannel(long channelId)
+    {
+        lock (_gate) return _nodes.Values.FirstOrDefault(n => n.ChannelId == channelId && n.ChannelTitle is not null);
+    }
+
+    /// <summary>Tugundan yuqoriga: kanalga bog'langan eng yaqin papka (o'zi yoki ota-bobosi), yo'q bo'lsa null.</summary>
+    public Node? NearestChannelFolder(Guid id)
+    {
+        lock (_gate)
+        {
+            for (var cur = _nodes.GetValueOrDefault(id); cur is not null && cur.Id != Node.RootId; cur = _nodes.GetValueOrDefault(cur.ParentId))
+                if (cur.ChannelId is not null && cur.ChannelTitle is not null) return cur;
+            return null;
+        }
+    }
+
+    /// <summary>Ildizning bevosita farzandi bo'lgan ajdod papka (o'zi ham bo'lishi mumkin).</summary>
+    public Node? TopLevelAncestor(Guid id)
+    {
+        lock (_gate)
+        {
+            var cur = _nodes.GetValueOrDefault(id);
+            while (cur is not null && cur.ParentId != Node.RootId) cur = _nodes.GetValueOrDefault(cur.ParentId);
+            return cur is not null && cur.Id != Node.RootId ? cur : null;
+        }
+    }
+
     public Node SetAttributes(Guid id, FileAttributes attrs, DateTimeOffset? modified = null)
     {
         lock (_gate) { var n = Require(id); return Update(n with { Attributes = attrs, Modified = modified ?? n.Modified }); }

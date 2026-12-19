@@ -19,6 +19,8 @@ public sealed record AppConfig
     public int TotalSizeGiB { get; init; } = 1024;
     /// <summary>Indeksni boshqa qurilmalar bilan avtomatik sinxronlash oralig'i (soniya); 0 — o'chiq.</summary>
     public int SyncIntervalSeconds { get; init; } = 300;
+    /// <summary>Ildizdagi har bir papka o'z Telegram kanalida saqlansin (kanal soni Telegram limitiga bog'liq).</summary>
+    public bool FolderChannels { get; init; }
 
     private static readonly Regex Drive = new(@"^[A-Za-z]:$", RegexOptions.Compiled);
 

@@ -17,7 +17,9 @@ public sealed record Node(
     Guid Id, Guid ParentId, string Name, NodeKind Kind,
     long Size, DateTimeOffset Created, DateTimeOffset Modified,
     FileAttributes Attributes, long? ChannelId,
-    FileVersion? Current, bool Deleted, Hlc Clock)
+    FileVersion? Current, bool Deleted, Hlc Clock,
+    /// <summary>"Papka = kanal": papka o'z kanalida saqlansa, kanal nomi (ChannelId bilan birga). Boshqa qurilma nom bo'yicha kanalni topadi.</summary>
+    string? ChannelTitle = null)
 {
     public static readonly Guid RootId = Guid.Empty;
 }

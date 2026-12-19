@@ -47,6 +47,10 @@ public sealed class DriveEngine : IAsyncDisposable
     /// <summary>Shifrlashni ish vaqtida yoqish/o'chirish mumkin (null — shifrlash yo'q).</summary>
     public volatile EngineCrypto? Crypto;
 
+    /// <summary>"Papka = kanal": yoqilgan bo'lsa, ildizdagi har bir papka birinchi yuklashda o'z Telegram kanalini oladi.</summary>
+    public volatile bool FolderChannels;
+    public string ChannelTitlePrefix { get; set; } = "TgDisk";
+
     private readonly ConcurrentDictionary<Guid, Staging> _staging = new();
     private readonly ConcurrentDictionary<(long Doc, long Block), Task<byte[]>> _inflight = new();
     private readonly ConcurrentDictionary<Guid, (long NextOffset, int Streak)> _seq = new();
@@ -241,7 +245,7 @@ public sealed class DriveEngine : IAsyncDisposable
         try
         {
             await Task.Yield();
-            var ch = _channels.GetValueOrDefault(chunk.ChannelId) ?? throw new InvalidOperationException("Noma'lum kanal.");
+            var ch = await ResolveChannelAsync(chunk.ChannelId).ConfigureAwait(false);
             var loc = new DocLocation(chunk.DocumentId, chunk.AccessHash, chunk.FileReference, chunk.DcId, stored, ch, chunk.MessageId);
             var buf = new byte[blockLen];
             int got = await _tg.ReadBlockAsync(loc, blockStart, buf, CancellationToken.None).ConfigureAwait(false);
@@ -421,6 +425,7 @@ public sealed class DriveEngine : IAsyncDisposable
             plainChunk = _opt.ChunkSize / Block * SegmentCipher.PlainSegment;
         }
         var plan = enc ? ChunkPlanner.PlanRaw(size, plainChunk) : ChunkPlanner.Plan(size, _opt.ChunkSize);
+        var target = await ChannelForUploadAsync(node, ct).ConfigureAwait(false);
         var chunks = new List<Chunk>();
         try
         {
@@ -442,7 +447,7 @@ public sealed class DriveEngine : IAsyncDisposable
                         uploadLen = SegmentCipher.CipherLength(span.Length);
                     }
                     await using (sub.ConfigureAwait(false))
-                        return await _tg.UploadStreamAsync(_channel, sub, uploadLen, fileName, header.ToCaption(), null, ct).ConfigureAwait(false);
+                        return await _tg.UploadStreamAsync(target, sub, uploadLen, fileName, header.ToCaption(), null, ct).ConfigureAwait(false);
                 }, ct).ConfigureAwait(false);
                 var l = up.Location;
                 chunks.Add(new Chunk(span.Index, span.Offset, span.Length, up.Channel.Id, up.MessageId, l.DocumentId, l.AccessHash, l.FileReference, l.DcId));
@@ -452,7 +457,7 @@ public sealed class DriveEngine : IAsyncDisposable
         catch
         {
             // yarim yuklangan bo'laklarni tozalaymiz; outbox yozuvi qoladi va keyin qayta uriniladi
-            await TryDeleteAsync(chunks.Select(c => c.MessageId).ToList()).ConfigureAwait(false);
+            await TryDeleteAsync(target, chunks.Select(c => c.MessageId).ToList()).ConfigureAwait(false);
             throw;
         }
         finally { if (fileKey is not null) CryptographicOperations.ZeroMemory(fileKey); }
@@ -460,10 +465,34 @@ public sealed class DriveEngine : IAsyncDisposable
         await DeleteVersionMessagesAsync(old, ct).ConfigureAwait(false);
     }
 
-    private async Task TryDeleteAsync(IReadOnlyList<int> ids)
+    /// <summary>Kanal ID'si bo'yicha ChannelRef: xotira → papka nomi bo'yicha Telegram'dan qayta ochish (boshqa qurilma/qayta ishga tushirish).</summary>
+    private async Task<ChannelRef> ResolveChannelAsync(long channelId)
+    {
+        if (_channels.TryGetValue(channelId, out var known)) return known;
+        var folder = _meta.FindByChannel(channelId) ?? throw new InvalidOperationException("Noma'lum kanal.");
+        var ch = await _policy.ExecuteAsync(() => _tg.EnsureChannelAsync(folder.ChannelTitle!, CancellationToken.None), CancellationToken.None).ConfigureAwait(false);
+        _channels[ch.Id] = ch;
+        return ch;
+    }
+
+    /// <summary>Fayl qaysi kanalga yuklanishini aniqlaydi (kerak bo'lsa papka uchun kanal yaratadi).</summary>
+    private async Task<ChannelRef> ChannelForUploadAsync(Node file, CancellationToken ct)
+    {
+        if (_meta.NearestChannelFolder(file.Id) is { } bound) return await ResolveChannelAsync(bound.ChannelId!.Value).ConfigureAwait(false);
+        if (!FolderChannels) return _channel;
+        var top = _meta.TopLevelAncestor(file.Id);
+        if (top is null || top.Kind != NodeKind.Folder) return _channel; // ildizdagi fayl — asosiy kanal
+        string title = $"{ChannelTitlePrefix} · {top.Name}";
+        var ch = await _policy.ExecuteAsync(() => _tg.EnsureChannelAsync(title, ct), ct).ConfigureAwait(false);
+        _channels[ch.Id] = ch;
+        _meta.SetChannel(top.Id, ch.Id, title);
+        return ch;
+    }
+
+    private async Task TryDeleteAsync(ChannelRef ch, IReadOnlyList<int> ids)
     {
         if (ids.Count == 0) return;
-        try { await _tg.DeleteMessagesAsync(_channel, ids, CancellationToken.None).ConfigureAwait(false); } catch (Exception) { /* keyingi purge'da */ }
+        try { await _tg.DeleteMessagesAsync(ch, ids, CancellationToken.None).ConfigureAwait(false); } catch (Exception) { /* keyingi purge'da */ }
     }
 
     private async Task DeleteVersionMessagesAsync(FileVersion? v, CancellationToken ct)
@@ -471,7 +500,7 @@ public sealed class DriveEngine : IAsyncDisposable
         if (v is null || v.Chunks.Count == 0) return;
         foreach (var g in v.Chunks.GroupBy(c => c.ChannelId))
         {
-            var ch = _channels.GetValueOrDefault(g.Key) ?? _channel;
+            var ch = await ResolveChannelAsync(g.Key).ConfigureAwait(false);
             await _policy.ExecuteAsync(() => _tg.DeleteMessagesAsync(ch, g.Select(c => c.MessageId).ToList(), ct), ct).ConfigureAwait(false);
         }
         

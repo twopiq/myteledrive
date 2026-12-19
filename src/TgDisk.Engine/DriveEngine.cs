@@ -72,6 +72,10 @@ public sealed class DriveEngine : IAsyncDisposable
     /// <summary>Ixtiyoriy tashxis logi (masalan, har bir chunk yuklash tezligi).</summary>
     public Action<string>? Log { get; set; }
 
+    /// <summary>Sinxronlanmaydigan fayllar (vaqtinchalik fayllar). null — hammasi sinxronlanadi.</summary>
+    public ExcludeMatcher? Exclude { get; set; }
+    public bool IsExcluded(string fileName) => Exclude?.IsExcluded(fileName) == true;
+
     public DriveEngine(MetadataStore meta, ITelegramGateway tg, ChannelRef channel, BlockCache cache,
         string stagingDir, string outboxPath, EngineOptions? options = null, FloodPolicy? policy = null)
     {
@@ -128,7 +132,14 @@ public sealed class DriveEngine : IAsyncDisposable
     {
         var n = _meta.Resolve(from) ?? throw new FileNotFoundException(from);
         var (parent, name) = SplitParent(to);
-        return _meta.Rename(n.Id, parent.Id, name);
+        var renamed = _meta.Rename(n.Id, parent.Id, name);
+        // Office kabi dasturlar avval vaqtinchalik nom bilan yozib, keyin haqiqiy nomga o'zgartiradi: endi yuklanishi kerak
+        if (IsExcluded(n.Name) && !IsExcluded(name) && _staging.TryGetValue(n.Id, out var st) && st.Dirty)
+        {
+            _outbox.Add(n.Id);
+            _ = Task.Run(async () => { try { await Task.Delay(2000).ConfigureAwait(false); await RunOutboxAsync().ConfigureAwait(false); } catch (Exception e) { Log?.Invoke("Yuklash xatosi: " + e.Message); } });
+        }
+        return renamed;
     }
 
     public void Delete(string path)
@@ -396,7 +407,7 @@ public sealed class DriveEngine : IAsyncDisposable
     /// <summary>O'zgargan faylni outbox'ga qo'yadi va hammasini yuboradi.</summary>
     public async Task FlushAsync(Guid nodeId, CancellationToken ct = default)
     {
-        if (_staging.TryGetValue(nodeId, out var st) && st.Dirty)
+        if (_staging.TryGetValue(nodeId, out var st) && st.Dirty && !(IsExcluded(_meta.Get(nodeId)?.Name ?? "")))
         {
             st.Gate.Wait(ct);
             try { st.Fs.Flush(true); } finally { st.Gate.Release(); }
@@ -424,6 +435,7 @@ public sealed class DriveEngine : IAsyncDisposable
                 ct.ThrowIfCancellationRequested();
                 var node = _meta.Get(id);
                 if (node is null || !File.Exists(StagingPath(id))) { DropStaging(id); _outbox.Remove(id); continue; }
+                if (IsExcluded(node.Name)) { _outbox.Remove(id); continue; } // sinxronlanmaydigan fayl: faqat mahalliy (staging) da qoladi
                 var st = OpenStagingFile(id, create: false);
                 await st.Gate.WaitAsync(ct).ConfigureAwait(false);
                 try

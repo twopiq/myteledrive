@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using TgDisk.Core.Crypto;
 using TgDisk.Core.Metadata;
+using TgDisk.Core.Models;
 using TgDisk.Telegram;
 
 namespace TgDisk.Engine;
@@ -47,13 +48,22 @@ public sealed class IndexSync(MetadataStore meta, ITelegramGateway tg, ChannelRe
     /// <summary>Indeks shifrlanadigan bo'lsa (kalit mavjud) — o'rnatiladi; kalit bundle'i ham yuboriladi.</summary>
     public IIndexProtector? Protector { get; set; }
     public KeyBundle? Bundle { get; set; }
+    /// <summary>Indeksga kiritilmaydigan tugunlar (masalan, sinxronlanmaydigan vaqtinchalik fayllar).</summary>
+    public Func<Node, bool>? SkipNode { get; set; }
+    public Action<string>? Log { get; set; }
+
+    private string? _lastHash;
+    private readonly List<int> _stale = [];
 
     private string Dev => deviceId.ToString("N");
 
     /// <summary>Joriy indeksni kanalga yuklaydi va pin qiladi; eski nusxani o'chiradi. Qaytadi: xabar ID.</summary>
     public async Task<int> PushAsync(CancellationToken ct = default)
     {
-        var raw = meta.ExportSnapshot();
+        var raw = meta.ExportSnapshot(SkipNode);
+        // indeks o'zgarmagan bo'lsa qayta yuklamaymiz (aks holda har sinxronlashda yangi .bin xabari va eski nusxalar to'planadi)
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(raw));
+        if (_lastPushed is { } already && hash == _lastHash && _stale.Count == 0) return already;
         var payload = Protector is null ? raw : Protector.Protect(raw);
         var cap = new IndexCaption(CaptionHeader.AppId, IndexCaption.IndexKind, 1, Dev, Protector is null ? 0 : 1,
             DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Bundle);
@@ -65,13 +75,16 @@ public sealed class IndexSync(MetadataStore meta, ITelegramGateway tg, ChannelRe
         }, ct).ConfigureAwait(false);
         await _policy.ExecuteAsync(() => tg.PinAsync(channel, up.MessageId, ct), ct).ConfigureAwait(false);
 
-        var stale = new List<int>();
-        if (_lastPushed is { } last) stale.Add(last);
+        if (_lastPushed is { } last) _stale.Add(last);
         else
             await foreach (var m in tg.ReadHistoryAsync(channel, 0, ct).ConfigureAwait(false))
-                if (m.Id < up.MessageId && IndexCaption.TryParse(m.Caption) is { } c && c.Dev == Dev) stale.Add(m.Id);
-        if (stale.Count > 0)
-            try { await tg.DeleteMessagesAsync(channel, stale, CancellationToken.None).ConfigureAwait(false); } catch (Exception) { /* keyingi pushda */ }
+                if (m.Id < up.MessageId && IndexCaption.TryParse(m.Caption) is { } c && c.Dev == Dev) _stale.Add(m.Id);
+        if (_stale.Count > 0)
+        {
+            try { await tg.DeleteMessagesAsync(channel, _stale.Distinct().ToList(), CancellationToken.None).ConfigureAwait(false); _stale.Clear(); }
+            catch (Exception e) { Log?.Invoke("Eski indeks xabarlarini o'chirib bo'lmadi (keyingi sinxronlashda qayta uriniladi): " + e.Message); }
+        }
+        _lastHash = hash;
         _lastPushed = up.MessageId;
         return up.MessageId;
     }

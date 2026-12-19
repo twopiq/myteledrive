@@ -37,6 +37,43 @@ public class IndexSyncTests : IAsyncDisposable
         await e.PrepareWriteAsync(n.Id, true); e.Write(n.Id, 0, data); await e.FlushAsync(n.Id);
     }
 
+    private async Task<int> IndexMessagesAsync()
+    {
+        int c = 0;
+        await foreach (var m in _tg.ReadHistoryAsync(_ch, 0, default)) if (m.FileName == "tgdisk-index.bin") c++;
+        return c;
+    }
+
+    [Fact]
+    public async Task Push_is_skipped_when_index_unchanged_and_old_copy_removed_on_change()
+    {
+        await InitAsync();
+        var a = Device("a");
+        await PutAsync(a.Eng, @"\x.bin", RandomNumberGenerator.GetBytes(1000));
+        await a.Sync.PushAsync();
+        Assert.Equal(1, await IndexMessagesAsync());
+        await a.Sync.PushAsync(); await a.Sync.PushAsync(); // o'zgarish yo'q
+        Assert.Equal(1, await IndexMessagesAsync());
+        await PutAsync(a.Eng, @"\y.bin", RandomNumberGenerator.GetBytes(1000));
+        await a.Sync.PushAsync(); // o'zgardi: yangisi qo'yiladi, eskisi o'chadi
+        Assert.Equal(1, await IndexMessagesAsync());
+    }
+
+    [Fact]
+    public async Task SkipNode_keeps_excluded_files_out_of_index()
+    {
+        await InitAsync();
+        var a = Device("a"); var b = Device("b");
+        a.Eng.Exclude = new ExcludeMatcher(["*.tmp"]);
+        a.Sync.SkipNode = n => n.Kind == NodeKind.File && n.Current is null && a.Eng.IsExcluded(n.Name);
+        await PutAsync(a.Eng, @"\real.bin", RandomNumberGenerator.GetBytes(1000));
+        await PutAsync(a.Eng, @"\scratch.tmp", RandomNumberGenerator.GetBytes(1000));
+        await a.Sync.PushAsync();
+        await b.Sync.PullAsync();
+        Assert.NotNull(b.Meta.Resolve(@"\real.bin"));
+        Assert.Null(b.Meta.Resolve(@"\scratch.tmp"));
+    }
+
     [Fact]
     public async Task SecondDevice_SeesFilesAndReadsContent()
     {

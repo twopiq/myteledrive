@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using TgDisk.Core.Chunking;
 using TgDisk.Core.Crypto;
 using TgDisk.Core.Metadata;
+using TgDisk.Core.Models;
 using TgDisk.Engine;
 using TgDisk.Infrastructure;
 using TgDisk.Mount;
@@ -204,6 +205,7 @@ public sealed class AppController : ObservableObject
             _engine = new DriveEngine(_meta, _gateway, channel, cache, _paths.Staging,
                 Path.Combine(_paths.AccountDir(AccountId), "outbox.txt"), opts);
             _engine.Log = _log;
+            _engine.Exclude = new ExcludeMatcher(Config.ExcludePatterns);
             _engine.FolderChannels = Config.FolderChannels;
             _engine.ChannelTitlePrefix = Config.ControlChannelTitle;
             if (master is not null) _engine.Crypto = new EngineCrypto(master, _vault!.Get(KeyEncryptNew) != "0");
@@ -211,6 +213,8 @@ public sealed class AppController : ObservableObject
             {
                 Protector = master is null ? null : new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master)),
                 Bundle = KeyBundle.FromJson(_vault!.Get(KeyBundleName)),
+                Log = _log,
+                SkipNode = n => n.Kind == NodeKind.File && n.Current is null && _engine!.IsExcluded(n.Name), // sinxronlanmaydigan fayllar indeksga ham kirmaydi
             };
             _fs = new DriveFileSystem(_engine, TimeSpan.FromSeconds(Config.FlushDelaySeconds), _log);
             await _engine.RunOutboxAsync(ct).ConfigureAwait(false); // oldingi sessiyadan qolgan yuklashlar

@@ -25,6 +25,7 @@ public sealed class WTelegramGateway : ITelegramGateway
             "api_id" => creds.ApiId.ToString(),
             "api_hash" => creds.ApiHash,
             "phone_number" => _phone,
+            "password" => OnPasswordRequested(),
             _ => null,
         }, sessionStore)
         { ParallelTransfers = Math.Clamp(parallelTransfers, 1, 4) }; // R1: parallel ulanishlar ≤4
@@ -38,7 +39,61 @@ public sealed class WTelegramGateway : ITelegramGateway
         return await StepAsync(phone).ConfigureAwait(false);
     }
 
-    public Task<AuthState> SubmitLoginAsync(string value, CancellationToken ct) => StepAsync(value);
+    public async Task<AuthState> SubmitLoginAsync(string value, CancellationToken ct)
+    {
+        if (_qrTask is null || !_pwWanted) return await StepAsync(value).ConfigureAwait(false);
+        int requestsBefore = _pwRequests;
+        _pwTcs!.TrySetResult(value);
+        // kutamiz: kirish tugaydi, yoki kutubxona parolni yana so'raydi (noto'g'ri parol)
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < deadline)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (_qrTask.IsCompleted) break;
+            if (_pwRequests > requestsBefore) throw new InvalidOperationException("PASSWORD_HASH_INVALID");
+            await Task.Delay(50, ct).ConfigureAwait(false);
+        }
+        return await FinishQrAsync().ConfigureAwait(false);
+    }
+
+    // ---- QR bilan kirish: kutubxonaning LoginWithQRCode'i fon vazifada ishlaydi; UI qadamma-qadam so'raydi ----
+    private Task<User>? _qrTask;
+    private volatile string? _qrUrl;
+    private DateTimeOffset _qrExpires;
+    private volatile bool _pwWanted;
+    private int _pwRequests;
+    private TaskCompletionSource<string>? _pwTcs;
+
+    private string? OnPasswordRequested()
+    {
+        if (_qrTask is null) return null;
+        var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pwTcs = tcs; Interlocked.Increment(ref _pwRequests); _pwWanted = true;
+        try { return tcs.Task.GetAwaiter().GetResult(); }
+        finally { _pwWanted = false; }
+    }
+
+    public async Task<QrLoginStatus> QrLoginStepAsync(CancellationToken ct)
+    {
+        if (_qrTask is null)
+        {
+            _qrTask = Task.Run(() => _client.LoginWithQRCode((url, expires) => { _qrUrl = url; _qrExpires = new DateTimeOffset(DateTime.SpecifyKind(expires, DateTimeKind.Utc)); }));
+        }
+        // birinchi URL kelguncha (yoki tugaguncha) qisqa kutish
+        for (int i = 0; i < 60 && _qrUrl is null && !_qrTask.IsCompleted && !_pwWanted; i++) await Task.Delay(50, ct).ConfigureAwait(false);
+        if (_qrTask.IsCompleted) return new QrLoginStatus(await FinishQrAsync().ConfigureAwait(false), null, null);
+        if (_pwWanted) return new QrLoginStatus(AuthState.NeedPassword, null, null);
+        return new QrLoginStatus(AuthState.WaitingForQr, _qrUrl, _qrExpires);
+    }
+
+    private async Task<AuthState> FinishQrAsync()
+    {
+        if (_qrTask is null || !_qrTask.IsCompleted) return _pwWanted ? AuthState.NeedPassword : AuthState.WaitingForQr;
+        try { _me = await _qrTask.ConfigureAwait(false); }
+        catch (RpcException e) { _qrTask = null; _qrUrl = null; throw Map(e); }
+        catch (Exception) { _qrTask = null; _qrUrl = null; throw; }
+        return AuthState.LoggedIn;
+    }
 
     private async Task<AuthState> StepAsync(string input)
     {

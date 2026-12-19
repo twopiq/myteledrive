@@ -6,7 +6,7 @@ using TgDisk.Telegram;
 
 namespace TgDisk.Presentation;
 
-public enum WizardStep { Welcome, VaultMode, ApiKeys, Phone, Code, Password, Done }
+public enum WizardStep { Welcome, VaultMode, ApiKeys, Phone, Code, Password, Done, Qr }
 
 /// <summary>
 /// Birinchi ishga tushirish: litsenziya/ogohlantirish → vault rejimi → api_id/api_hash → telefon → kod → (2FA) → tayyor.
@@ -26,10 +26,20 @@ public sealed partial class LoginWizardViewModel : ObservableObject
         _env = env;
         NextCommand = new AsyncRelayCommand(NextAsync, () => !IsBusy && CanAdvance());
         BackCommand = new RelayCommand(Back, () => !IsBusy && CanGoBack());
+        StartQrCommand = new AsyncRelayCommand(StartQrAsync, () => !IsBusy && Step == WizardStep.Phone);
     }
 
     public AsyncRelayCommand NextCommand { get; }
     public RelayCommand BackCommand { get; }
+    /// <summary>Telefon bosqichidan "QR bilan kirish".</summary>
+    public AsyncRelayCommand StartQrCommand { get; }
+
+    private bool _viaQr;
+    private string? _qrUrl;
+    public string? QrUrl { get => _qrUrl; private set => SetProperty(ref _qrUrl, value); }
+    private bool[,]? _qrMatrix;
+    /// <summary>Ko'rsatiladigan QR (true — to'q modul); yangilanganda PropertyChanged.</summary>
+    public bool[,]? QrMatrix { get => _qrMatrix; private set => SetProperty(ref _qrMatrix, value); }
     public event Action<LoginResult>? Completed;
 
     private WizardStep _step;
@@ -63,7 +73,7 @@ public sealed partial class LoginWizardViewModel : ObservableObject
     private string _TwoFaPassword = "";
     public string TwoFaPassword { get => _TwoFaPassword; set => SetProperty(ref _TwoFaPassword, value); }
 
-    private void Refresh() { NextCommand.NotifyCanExecuteChanged(); BackCommand.NotifyCanExecuteChanged(); OnPropertyChanged(nameof(NextText)); }
+    private void Refresh() { NextCommand.NotifyCanExecuteChanged(); BackCommand.NotifyCanExecuteChanged(); StartQrCommand.NotifyCanExecuteChanged(); OnPropertyChanged(nameof(NextText)); }
 
     public string NextText => Step switch
     {
@@ -71,12 +81,13 @@ public sealed partial class LoginWizardViewModel : ObservableObject
         WizardStep.Done => Strings.Finish, _ => Strings.Next,
     };
 
-    private bool CanAdvance() => Step != WizardStep.Welcome || Accepted;
-    private bool CanGoBack() => Step is WizardStep.VaultMode or WizardStep.Code or WizardStep.Password;
+    private bool CanAdvance() => Step == WizardStep.Welcome ? Accepted : Step != WizardStep.Qr;
+    private bool CanGoBack() => Step is WizardStep.VaultMode or WizardStep.Code or WizardStep.Password or WizardStep.Qr;
 
     private void Back()
     {
         Error = null;
+        _viaQr = false; QrUrl = null; QrMatrix = null;
         Step = Step == WizardStep.VaultMode ? WizardStep.Welcome : WizardStep.Phone;
     }
 
@@ -98,6 +109,44 @@ public sealed partial class LoginWizardViewModel : ObservableObject
         }
         catch (Exception e) when (e is not OutOfMemoryException) { Error = Describe(e); }
         finally { IsBusy = false; }
+    }
+
+    private async Task StartQrAsync()
+    {
+        Error = null; IsBusy = true;
+        try { _viaQr = true; Step = WizardStep.Qr; await PollQrAsync(); }
+        catch (Exception e) when (e is not OutOfMemoryException) { Error = Describe(e); }
+        finally { IsBusy = false; }
+    }
+
+    /// <summary>Bitta so'rov: QR yangilanadi yoki kirish tugaydi. UI buni ~2 soniyada bir marta chaqiradi (Qr bosqichida).</summary>
+    public async Task PollQrAsync(CancellationToken ct = default)
+    {
+        if (Step != WizardStep.Qr) return;
+        try
+        {
+            var st = await _gateway!.QrLoginStepAsync(ct);
+            if (Step != WizardStep.Qr) return; // orqaga qaytilgan
+            switch (st.State)
+            {
+                case AuthState.WaitingForQr when st.Url is not null:
+                    if (st.Url != QrUrl) { QrMatrix = QrCode.Matrix(st.Url); QrUrl = st.Url; }
+                    Error = null; break;
+                case AuthState.NeedPassword: QrUrl = null; QrMatrix = null; Apply(AuthState.NeedPassword); break;
+                case AuthState.LoggedIn: Apply(AuthState.LoggedIn); break;
+            }
+        }
+        catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException)) { Error = Describe(e); }
+    }
+
+    /// <summary>Qr bosqichida to'xtaguncha har 2 soniyada so'raydi (WPF ishga tushiradi).</summary>
+    public async Task RunQrPollingAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && Step == WizardStep.Qr)
+        {
+            await PollQrAsync(ct);
+            try { await Task.Delay(TimeSpan.FromSeconds(2), ct); } catch (OperationCanceledException) { return; }
+        }
     }
 
     private void StepVault()
@@ -132,7 +181,7 @@ public sealed partial class LoginWizardViewModel : ObservableObject
             case AuthState.NeedCode: Code = ""; Step = WizardStep.Code; break;
             case AuthState.NeedPassword: TwoFaPassword = ""; Step = WizardStep.Password; break;
             case AuthState.LoggedIn:
-                _vault!.Set("phone", NormalizePhone(Phone));
+                _vault!.Set("phone", _viaQr ? AppController.QrPhoneMarker : NormalizePhone(Phone));
                 TwoFaPassword = ""; Code = "";
                 Step = WizardStep.Done; break;
             default: Step = WizardStep.Phone; break;

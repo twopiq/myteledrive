@@ -48,6 +48,15 @@
                     <TextBlock Text="Telefon raqami" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
                     <TextBox Text="{Binding Phone, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                     <TextBlock Style="{StaticResource Hint}" Text="Xalqaro formatda, masalan +998901234567. Kod Telegram ilovangizga keladi."/>
+                    <Button x:Name="BtnQr" Command="{Binding StartQrCommand}" HorizontalAlignment="Left" Padding="10,5" Margin="0,12,0,0"/>
+                </StackPanel>
+
+                <StackPanel x:Name="PQr">
+                    <TextBlock x:Name="QrTitle" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                    <TextBlock x:Name="QrHint" Style="{StaticResource Hint}" Margin="0,0,0,8"/>
+                    <Border Background="White" HorizontalAlignment="Center" Padding="4">
+                        <Image x:Name="QrImage" Width="260" Height="260" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                    </Border>
                 </StackPanel>
 
                 <StackPanel x:Name="PCode">

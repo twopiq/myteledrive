@@ -31,6 +31,11 @@ public static class Strings
     public static string Next => T("Keyingi", "Next", "Далее");
     public static string SendCode => T("Kod yuborish", "Send code", "Отправить код");
     public static string Login => T("Kirish", "Sign in", "Войти");
+    public static string QrLogin => T("QR bilan kirish", "Sign in with QR", "Войти по QR");
+    public static string QrTitle => T("QR kod bilan kirish", "Sign in with a QR code", "Вход по QR-коду");
+    public static string QrHint => T("Telefoningizda Telegram → Sozlamalar → Qurilmalar → Qurilma ulash'ni oching va shu kodni skanerlang.",
+        "On your phone open Telegram → Settings → Devices → Link Desktop Device and scan this code.",
+        "На телефоне откройте Telegram → Настройки → Устройства → Подключить устройство и отсканируйте код.");
     public static string Finish => T("Tayyor", "Done", "Готово");
 
     public static string PasswordTooShort => T("Parol kamida 8 belgi bo'lishi kerak.", "The password must be at least 8 characters.", "Пароль должен быть не короче 8 символов.");

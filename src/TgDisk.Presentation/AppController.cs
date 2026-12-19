@@ -15,6 +15,8 @@ public enum AppState { Starting, NeedsUnlock, NeedsLogin, NeedsWinFsp, Connectin
 public sealed class AppController : ObservableObject
 {
     public const string AccountId = "default";
+    /// <summary>QR bilan kirilganda vault'da "phone" o'rniga turadigan belgi (telefon noma'lum).</summary>
+    public const string QrPhoneMarker = "qr";
 
     private readonly PortablePaths _paths;
     private readonly IAppEnvironment _env;
@@ -95,7 +97,9 @@ public sealed class AppController : ObservableObject
             { State = AppState.NeedsLogin; return; }
 
             _gateway = _env.CreateGateway(new TelegramCredentials(id, hash), new SessionStream(_vault, "session"));
-            var auth = await _gateway.BeginLoginAsync(phone, ct).ConfigureAwait(false);
+            AuthState auth;
+            try { auth = await _gateway.BeginLoginAsync(phone, ct).ConfigureAwait(false); }
+            catch (Exception) when (phone == QrPhoneMarker) { auth = AuthState.NeedPhone; } // QR bilan kirilgan, sessiya yaroqsiz — telefon yo'q
             if (auth != AuthState.LoggedIn)
             {
                 await _gateway.DisposeAsync().ConfigureAwait(false); _gateway = null;

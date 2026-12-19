@@ -374,6 +374,7 @@ public sealed class AppController : ObservableObject
     {
         if (_sync is null) return new PullResult(0, 0, 0);
         var res = await _sync.PullAsync(ct).ConfigureAwait(false);
+        _log($"Indeks sinxronlash: qurilma id={Config.DeviceId:N}, boshqa qurilmalardan o'qildi={res.DevicesRead}, birlashtirildi={res.Merged}, o'tkazib yuborildi={res.Skipped}.");
         await _sync.PushAsync(ct).ConfigureAwait(false);
         if (res.Skipped > 0) Message = Strings.RemoteIndexEncrypted;
         return res;

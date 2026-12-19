@@ -4,6 +4,9 @@ using TgDisk.Core.Models;
 
 namespace TgDisk.Core.Metadata;
 
+public sealed class NameCollisionException() : IOException("Bu nom band.");
+public sealed class FolderNotEmptyException() : IOException("Papka bo'sh emas.");
+
 /// <summary>
 /// Xotiradagi daraxt + lokal jurnal (JSONL, append-only) + davriy snapshot (gzip).
 /// Har bir o'zgarish avval jurnalga yoziladi (Flush(true)), keyin xotiraga qo'llanadi.
@@ -122,7 +125,7 @@ public sealed class MetadataStore : IDisposable
         {
             var n = Require(id);
             if (n.Id == Node.RootId) throw new InvalidOperationException("Ildizni o'chirib bo'lmaydi.");
-            if (n.Kind == NodeKind.Folder && Children(id).Count > 0) throw new IOException("Papka bo'sh emas.");
+            if (n.Kind == NodeKind.Folder && Children(id).Count > 0) throw new FolderNotEmptyException();
             return Update(n with { Deleted = true, Modified = _now() });
         }
     }
@@ -163,7 +166,7 @@ public sealed class MetadataStore : IDisposable
             throw new ArgumentException("Noto'g'ri nom.", nameof(name));
         if (_nodes.Values.Any(x => x.ParentId == parentId && !x.Deleted && x.Id != Node.RootId && x.Id != exceptId &&
                                    string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase)))
-            throw new IOException("Bu nom band.");
+            throw new NameCollisionException();
     }
 
     private Node Update(Node n)

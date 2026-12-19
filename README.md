@@ -9,7 +9,7 @@ Telegram'ni Windows diskiga aylantiruvchi portable C#/.NET 10 dastur (reja: Tele
 | 1 | ✅ | Solution skeleti, `Core` (model, ChunkPlanner, MetadataStore, segmentli AES-GCM, Argon2id kalitlar ierarxiyasi), `Infrastructure` (PortablePaths, LogRedactor, SingleInstance, PasswordVault) |
 | 2 | ✅ | `ITelegramGateway`, `WTelegramGateway` (WTelegramClient 4.4), `FloodPolicy`, `FakeTelegramGateway` |
 | 3 | ✅ | `DriveEngine` (o'qish/yozish, BlockCache LRU, read-ahead, persistent outbox, CaptionHeader) |
-| 4 | ⏳ | WinFsp `FileSystemBase` hosti (Windows) |
+| 4 | ✅ (Windows'da sinalmagan) | `DriveFileSystem` (platformadan mustaqil semantika, to'liq testlangan), `WinFspFileSystem`/`WinFspDriveHost` (yupqa shim), `WinFspLocator` |
 | 5 | ⏳ | WPF tray UI, login wizard |
 | 6+ | ⏳ | Shifrlash integratsiyasi, papka=kanal, sinxronlash, zaxira rejimlar |
 
@@ -20,3 +20,8 @@ dotnet test
 ```
 
 Eslatma: indeks snapshot'i `snapshot.json.gz` (gzip) — rejadagi `.zst` o'rniga, qo'shimcha bog'liqliksiz.
+
+## Litsenziya eslatmasi
+
+`TgDisk.Mount.WinFsp` `Redpoint.ThirdParty.WinFsp` (GPL-3.0-only, WinFsp .NET bog'lamasi) ga bog'liq. Bu modulni tarqatish loyihaning
+GPLv3-mos ochiq manbali bo'lishini talab qiladi (yoki WinFsp tijorat litsenziyasi kerak). Loyiha litsenziyasi hali tanlanmagan.

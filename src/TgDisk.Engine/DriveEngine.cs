@@ -16,6 +16,9 @@ public sealed record EngineOptions(
 /// Virtual disk dvigateli: metadata + Telegram + kesh. Mount qatlami (WinFsp va h.k.) faqat shu sinfni chaqiradi.
 /// Yozish — write-back: staging faylga yoziladi, Flush'da bo'laklab yuklanadi (outbox orqali, qayta tiklanadigan).
 /// </summary>
+/// <summary>Staging yopilgan yoki ochilmagan: yozishdan oldin PrepareWriteAsync chaqirilishi kerak.</summary>
+public sealed class NotPreparedException() : InvalidOperationException("Avval PrepareWriteAsync.");
+
 public sealed class DriveEngine : IAsyncDisposable
 {
     private const long Block = ChunkPlanner.BlockSize;
@@ -40,6 +43,7 @@ public sealed class DriveEngine : IAsyncDisposable
     {
         public FileStream Fs { get; } = fs;
         public bool Dirty;
+        public volatile bool Closed;   // yuklangandan keyin staging yopiladi; yozuvchi qayta Prepare qilishi kerak
         public readonly SemaphoreSlim Gate = new(1, 1);
     }
 
@@ -70,8 +74,15 @@ public sealed class DriveEngine : IAsyncDisposable
         return _meta.Children(n.Id).Select(WithLiveSize).ToList();
     }
 
-    private Node WithLiveSize(Node n) =>
-        n.Kind == NodeKind.File && _staging.TryGetValue(n.Id, out var s) ? n with { Size = s.Fs.Length } : n;
+    private Node WithLiveSize(Node n)
+    {
+        if (n.Kind != NodeKind.File || !_staging.TryGetValue(n.Id, out var s) || s.Closed) return n;
+        try { return n with { Size = s.Fs.Length }; }
+        catch (ObjectDisposedException) { return _meta.Get(n.Id) ?? n; }
+    }
+
+    /// <summary>ID bo'yicha tugun (yozilayotgan faylning joriy hajmi bilan).</summary>
+    public Node? Get(Guid id) => _meta.Get(id) is { } n ? WithLiveSize(n) : null;
 
     public Node CreateFolder(string path)
     {
@@ -131,12 +142,16 @@ public sealed class DriveEngine : IAsyncDisposable
             await st.Gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                if (offset >= st.Fs.Length) return 0;
-                int n = (int)Math.Min(dest.Length, st.Fs.Length - offset);
-                st.Fs.Seek(offset, SeekOrigin.Begin);
-                return await st.Fs.ReadAtLeastAsync(dest[..n], n, false, ct).ConfigureAwait(false);
+                if (!st.Closed)
+                {
+                    if (offset >= st.Fs.Length) return 0;
+                    int n = (int)Math.Min(dest.Length, st.Fs.Length - offset);
+                    st.Fs.Seek(offset, SeekOrigin.Begin);
+                    return await st.Fs.ReadAtLeastAsync(dest[..n], n, false, ct).ConfigureAwait(false);
+                }
             }
             finally { st.Gate.Release(); }
+            node = _meta.Get(nodeId) ?? throw new FileNotFoundException(); // staging yuklanib yopilgan — yangi versiya
         }
 
         var ver = node.Current;
@@ -255,10 +270,11 @@ public sealed class DriveEngine : IAsyncDisposable
 
     public void Write(Guid nodeId, long offset, ReadOnlySpan<byte> data)
     {
-        var st = _staging.GetValueOrDefault(nodeId) ?? throw new InvalidOperationException("Avval PrepareWriteAsync.");
+        var st = _staging.GetValueOrDefault(nodeId) ?? throw new NotPreparedException();
         st.Gate.Wait();
         try
         {
+            if (st.Closed) throw new NotPreparedException();
             st.Fs.Seek(offset, SeekOrigin.Begin);
             st.Fs.Write(data);
             st.Dirty = true;
@@ -268,9 +284,9 @@ public sealed class DriveEngine : IAsyncDisposable
 
     public void Truncate(Guid nodeId, long size)
     {
-        var st = _staging.GetValueOrDefault(nodeId) ?? throw new InvalidOperationException("Avval PrepareWriteAsync.");
+        var st = _staging.GetValueOrDefault(nodeId) ?? throw new NotPreparedException();
         st.Gate.Wait();
-        try { st.Fs.SetLength(size); st.Dirty = true; }
+        try { if (st.Closed) throw new NotPreparedException(); st.Fs.SetLength(size); st.Dirty = true; }
         finally { st.Gate.Release(); }
     }
 
@@ -319,10 +335,15 @@ public sealed class DriveEngine : IAsyncDisposable
                 if (node is null || !File.Exists(StagingPath(id))) { DropStaging(id); _outbox.Remove(id); continue; }
                 var st = OpenStagingFile(id, create: false);
                 await st.Gate.WaitAsync(ct).ConfigureAwait(false);
-                try { await UploadAsync(node, st, ct).ConfigureAwait(false); st.Dirty = false; }
+                try
+                {
+                    await UploadAsync(node, st, ct).ConfigureAwait(false);
+                    // yopish gate ichida: yuklash va yopish orasida yozuv sirg'alib o'tib yo'qolmaydi
+                    st.Dirty = false; st.Closed = true;
+                    _outbox.Remove(id);
+                    DropStaging(id);
+                }
                 finally { st.Gate.Release(); }
-                _outbox.Remove(id);
-                DropStaging(id);
             }
         }
         finally { _outboxLock.Release(); }

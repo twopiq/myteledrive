@@ -68,18 +68,31 @@ public sealed class WinFspDriveHost(Action<string>? log = null) : IVirtualDriveH
     private bool TryMountNetwork(DriveFileSystem fs, MountOptions options, string drive)
     {
         var unc = @"\\tgdisk\" + drive.TrimEnd(':').ToLowerInvariant();
+
+        // A) UNC tarmoq tomi + WNet orqali disk harfi (net use T: \\tgdisk\t)
         var host = new FileSystemHost(new WinFspFileSystem(fs, options, log)) { Prefix = unc[1..] }; // WinFsp: "\server\share" (bitta oldingi '\')
         int st = host.MountEx(null, 0, null, false, options.DebugLogFlags);
-        if (st < 0) { host.Dispose(); log?.Invoke($"Tarmoq rejimida mount xatosi (0x{st:X8})."); return false; }
-        int rc = WNet.Connect(drive, unc);
-        if (rc != 0)
+        if (st >= 0)
         {
-            log?.Invoke($"Tarmoq diskini {drive} ga ulab bo'lmadi (Win32 xato {rc}).");
-            host.Unmount(); host.Dispose();
-            return false;
+            int rc = WNet.Connect(drive, unc);
+            if (rc == 0)
+            {
+                _host = host; _fs = fs; _networkDrive = drive;
+                log?.Invoke($"Disk {drive} ulandi (tarmoq rejimi: {unc}).");
+                return true;
+            }
+            log?.Invoke($"Tarmoq diskini {drive} ga ulab bo'lmadi (Win32 xato {rc}) — to'g'ridan-to'g'ri UNC harf rejimi sinab ko'riladi.");
+            host.Unmount();
         }
-        _host = host; _fs = fs; _networkDrive = drive;
-        log?.Invoke($"Disk {drive} ulandi (tarmoq rejimi: {unc}).");
+        else log?.Invoke($"Tarmoq rejimida mount xatosi (0x{st:X8}).");
+        host.Dispose();
+
+        // B) WinFsp o'zi disk harfini UNC tomga bog'laydi (\\??\UNC\tgdisk\t): yo'l UNC bo'lgani uchun GetFinalPathNameByHandle ishlaydi
+        host = new FileSystemHost(new WinFspFileSystem(fs, options, log)) { Prefix = unc[1..] };
+        st = host.MountEx(drive, 0, null, false, options.DebugLogFlags);
+        if (st < 0) { host.Dispose(); log?.Invoke($"UNC harf rejimida mount xatosi (0x{st:X8})."); return false; }
+        _host = host; _fs = fs;
+        log?.Invoke($"Disk {drive} ulandi (UNC harf rejimi: {unc}).");
         return true;
     }
 

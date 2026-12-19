@@ -234,15 +234,32 @@ public sealed class WTelegramGateway : ITelegramGateway
         var found = new HashSet<int>();
         for (int i = 0; i < ids.Count; i += 100) // Telegram: bir so'rovda ko'pi bilan 100 ta
         {
-            var batch = ids.Skip(i).Take(100).Select(id => (InputMessage)new InputMessageID { id = id }).ToArray();
-            var res = await _policy.ExecuteAsync(async () =>
+            var chunkIds = ids.Skip(i).Take(100).ToList();
+            // id <= 0 haqiqiy xabar bo'la olmaydi (so'rovni butunlay buzadi): tekshirib bo'lmaydi — "mavjud" deb hisoblaymiz (xavfsiz tomon)
+            foreach (var bad in chunkIds.Where(x => x <= 0)) found.Add(bad);
+            chunkIds = chunkIds.Where(x => x > 0).ToList();
+            if (chunkIds.Count == 0) continue;
+            try { await QueryExistingAsync(ch, chunkIds, found, ct).ConfigureAwait(false); }
+            catch (RpcException e) when (e.Message == "MESSAGE_ID_INVALID")
             {
-                try { return await _client.Channels_GetMessages(InChannel(ch), batch).ConfigureAwait(false); }
-                catch (RpcException e) { throw Map(e); }
-            }, ct).ConfigureAwait(false);
-            foreach (var m in res.Messages.OfType<Message>()) found.Add(m.id); // MessageEmpty = o'chirilgan
+                // paketdagi bitta ID rad etildi: bittalab tekshiramiz; rad etilgan ID kanalda mavjud emas deb hisoblanadi
+                foreach (var id in chunkIds)
+                    try { await QueryExistingAsync(ch, [id], found, ct).ConfigureAwait(false); }
+                    catch (RpcException e2) when (e2.Message == "MESSAGE_ID_INVALID") { /* yo'q */ }
+            }
         }
         return found;
+    }
+
+    private async Task QueryExistingAsync(ChannelRef ch, List<int> ids, HashSet<int> found, CancellationToken ct)
+    {
+        var batch = ids.Select(id => (InputMessage)new InputMessageID { id = id }).ToArray();
+        var res = await _policy.ExecuteAsync(async () =>
+        {
+            try { return await _client.Channels_GetMessages(InChannel(ch), batch).ConfigureAwait(false); }
+            catch (RpcException e) when (e.Message != "MESSAGE_ID_INVALID") { throw Map(e, nameof(GetExistingMessageIdsAsync)); }
+        }, ct).ConfigureAwait(false);
+        foreach (var m in res.Messages.OfType<Message>()) found.Add(m.id); // MessageEmpty = o'chirilgan
     }
 
     public Task PinAsync(ChannelRef ch, int messageId, CancellationToken ct) =>
@@ -260,10 +277,10 @@ public sealed class WTelegramGateway : ITelegramGateway
         new(d.id, d.access_hash, d.file_reference, d.dc_id, d.size, ch, msgId);
 
     /// <summary>RPC xatolarini domen xatolariga aylantiradi (FLOOD_WAIT va vaqtinchalik xatolar siyosat tomonidan qayta ishlanadi).</summary>
-    internal static Exception Map(RpcException e)
+    internal static Exception Map(RpcException e, [System.Runtime.CompilerServices.CallerMemberName] string? op = null)
     {
         if (e.Message.StartsWith("FLOOD_WAIT") || e.Message.StartsWith("FLOOD_PREMIUM_WAIT") || e.Message.StartsWith("SLOWMODE_WAIT"))
-            return new TelegramFloodException(Math.Max(e.X, 1));
+            return new TelegramFloodException(Math.Max(e.X, 1), op);
         if (e.Code >= 500 || e.Message is "TIMEOUT" or "RPC_CALL_FAIL" or "RPC_MCGET_FAIL")
             return new TelegramTransientException(e.Message, e);
         return e;

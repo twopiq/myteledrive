@@ -334,13 +334,22 @@ public sealed class AppController : ObservableObject
         try
         {
             await _fs.FlushAllAsync().ConfigureAwait(false);
-            await _engine.RunOutboxAsync(ct).ConfigureAwait(false);
-            if (Config.RemoveDeletedFromTelegram) await _engine.RemoveVanishedAsync(ct).ConfigureAwait(false);
-            if (Config.ImportChannelFiles) await _engine.ImportForeignAsync(ct).ConfigureAwait(false);
+            await Phase("yuklash navbati", () => _engine.RunOutboxAsync(ct)).ConfigureAwait(false);
+            if (Config.RemoveDeletedFromTelegram) await Phase("Telegram'da o'chirilganlarni tekshirish", () => _engine.RemoveVanishedAsync(ct)).ConfigureAwait(false);
+            if (Config.ImportChannelFiles) await Phase("kanal fayllarini import qilish", () => _engine.ImportForeignAsync(ct)).ConfigureAwait(false);
             Message = null;
-            await SyncIndexAsync(ct).ConfigureAwait(false);
+            await Phase("indeks almashish", () => SyncIndexAsync(ct)).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException) { Message = LogRedactor.Redact(e.Message); _log("Sinxronlash xatosi: " + Message); }
+    }
+
+    /// <summary>Sinxronlash bosqichini bajaradi; xato bo'lsa qaysi bosqichda bo'lganini log'ga yozadi (xato yuqoriga uzatiladi).</summary>
+    private Task Phase<T>(string name, Func<Task<T>> op) => Phase(name, (Func<Task>)(() => op()));
+
+    private async Task Phase(string name, Func<Task> op)
+    {
+        try { await op().ConfigureAwait(false); }
+        catch (Exception e) when (e is not OperationCanceledException) { _log($"Sinxronlash bosqichida xato [{name}]: {e.GetType().Name}: {LogRedactor.Redact(e.Message)}"); throw; }
     }
 
     /// <summary>Davriy fon sinxronlash (Config.SyncIntervalSeconds > 0 bo'lsa). Xatolar loopni to'xtatmaydi.</summary>
@@ -368,11 +377,11 @@ public sealed class AppController : ObservableObject
         if (State != AppState.Mounted || _engine is null) return;
         try
         {
-            await _engine.RunOutboxAsync(ct).ConfigureAwait(false);
-            await _engine.PurgeDeletedAsync(ct).ConfigureAwait(false); // o'chirilgan fayllarni Telegram'dan ham tozalash
-            if (Config.RemoveDeletedFromTelegram) await _engine.RemoveVanishedAsync(ct).ConfigureAwait(false); // Telegram'da o'chirilganlar diskdan ham ketadi
-            if (Config.ImportChannelFiles) await _engine.ImportForeignAsync(ct).ConfigureAwait(false); // kanalga forward qilingan fayllar
-            await SyncIndexAsync(ct).ConfigureAwait(false);
+            await Phase("yuklash navbati", () => _engine.RunOutboxAsync(ct)).ConfigureAwait(false);
+            await Phase("o'chirilganlarni tozalash", () => _engine.PurgeDeletedAsync(ct)).ConfigureAwait(false); // o'chirilgan fayllarni Telegram'dan ham tozalash
+            if (Config.RemoveDeletedFromTelegram) await Phase("Telegram'da o'chirilganlarni tekshirish", () => _engine.RemoveVanishedAsync(ct)).ConfigureAwait(false); // Telegram'da o'chirilganlar diskdan ham ketadi
+            if (Config.ImportChannelFiles) await Phase("kanal fayllarini import qilish", () => _engine.ImportForeignAsync(ct)).ConfigureAwait(false); // kanalga forward qilingan fayllar
+            await Phase("indeks almashish", () => SyncIndexAsync(ct)).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException) { _log("Davriy sinxronlash xatosi: " + LogRedactor.Redact(e.Message)); }
     }

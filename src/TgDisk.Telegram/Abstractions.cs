@@ -50,9 +50,11 @@ public interface ITelegramGateway : IAsyncDisposable
 }
 
 /// <summary>Telegram FLOOD_WAIT_X (X soniya kutish shart).</summary>
-public sealed class TelegramFloodException(int seconds) : Exception($"FLOOD_WAIT_{seconds}")
+public sealed class TelegramFloodException(int seconds, string? operation = null) : Exception($"FLOOD_WAIT_{seconds}")
 {
     public int Seconds { get; } = seconds;
+    /// <summary>Qaysi operatsiya (gateway metodi) FLOOD_WAIT oldi — diagnostika uchun.</summary>
+    public string? Operation { get; } = operation;
 }
 
 /// <summary>Vaqtinchalik tarmoq/server xatosi — qayta urinish mumkin.</summary>

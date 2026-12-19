@@ -1,0 +1,17 @@
+name: CI
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build TgDisk.sln --nologo -c Release
+      - run: dotnet test TgDisk.sln --nologo -c Release --no-build

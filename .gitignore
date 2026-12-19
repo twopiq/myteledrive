@@ -5,3 +5,7 @@ out/
 TgDisk-data/
 *.user
 .vs/
+*.pfx
+*.p12
+*.snk
+*.key

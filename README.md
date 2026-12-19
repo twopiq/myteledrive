@@ -20,7 +20,8 @@ Telegram'ni Windows diskiga aylantiruvchi portable C#/.NET 10 dastur (reja: Tele
 | 12 | ✅ | QR bilan kirish: `ITelegramGateway.QrLoginStepAsync` (WTelegram `LoginWithQRCode`, 2FA bilan), wizard'da "QR bilan kirish" (QRCoder, MIT), vault'da `phone=qr` belgisi. Haqiqiy Telegram bilan sinalmagan |
 | 13 | ✅ | XAML va oyna xabarlari to'liq uz/en/ru (til ilova ishga tushganda bir marta tanlanadi) |
 | 14 | ✅ | Ichki fayl menejeri (`FileManagerViewModel` + `FileManagerWindow`): ko'rish, yuklash/yuklab olish (papkalar rekursiv, drag&drop), yangi papka, nom o'zgartirish, o'chirish, filtr; disksiz rejim `MountMode=manager` / "Faqat fayl menejeri" tugmasi. WPF oynasi Windows'da sinalmagan |
-| 15+ | ⏳ | Kod imzosi, Cloud Files API rejimi, tilni ishlayotganda almashtirish |
+| 15 | ✅ | Kod imzosi: build/publish.ps1, build/sign.ps1, CI va release workflow, docs/SIGNING.md (haqiqiy imzo hali bajarilmagan, skriptlar Windows'da sinalmagan) |
+| 16+ | ⏳ | Cloud Files API rejimi, tilni ishlayotganda almashtirish |
 
 ## Ishlatish
 

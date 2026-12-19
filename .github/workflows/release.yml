@@ -1,0 +1,50 @@
+name: Release
+# Tag (v1.2.3) qo'yilganda: test → portable TgDisk.exe → (secret'lar bo'lsa) Authenticode imzo → zip + SHA256SUMS → GitHub Release.
+# Kerakli secret'lar (ixtiyoriy; bo'lmasa imzosiz "-UNSIGNED" artefakt yaratiladi):
+#   SIGN_PFX_BASE64   — .pfx faylining base64'i
+#   SIGN_PFX_PASSWORD — .pfx paroli
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      HAS_CERT: ${{ secrets.SIGN_PFX_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test
+        run: dotnet test TgDisk.sln --nologo -c Release
+      - name: Sertifikatni tayyorlash
+        if: env.HAS_CERT == 'true'
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'sign.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
+          "TGDISK_SIGN_PFX=$pfx" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+        env:
+          PFX_B64: ${{ secrets.SIGN_PFX_BASE64 }}
+      - name: Yig'ish (imzolangan)
+        if: env.HAS_CERT == 'true'
+        shell: pwsh
+        run: ./build/publish.ps1 -Version ('${{ github.ref_name }}' -replace '^v','') -Sign
+        env:
+          TGDISK_SIGN_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
+      - name: Yig'ish (IMZOSIZ)
+        if: env.HAS_CERT != 'true'
+        shell: pwsh
+        run: ./build/publish.ps1 -Version ('${{ github.ref_name }}' -replace '^v','')
+      - name: Sertifikatni o'chirish
+        if: always() && env.HAS_CERT == 'true'
+        shell: pwsh
+        run: Remove-Item (Join-Path $env:RUNNER_TEMP 'sign.pfx') -Force -ErrorAction SilentlyContinue
+      - name: Release
+        shell: pwsh
+        run: gh release create '${{ github.ref_name }}' (Get-ChildItem artifacts/*.zip) artifacts/SHA256SUMS.txt --generate-notes --title '${{ github.ref_name }}'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

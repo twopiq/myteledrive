@@ -18,12 +18,20 @@ Telegram'ni Windows diskiga aylantiruvchi portable C#/.NET 10 dastur (reja: Tele
 | 10 | ✅ | "Papka = kanal" (`AppConfig.FolderChannels`, standart o'chiq): ildizdagi papka birinchi yuklashda o'z kanalini oladi (nom bo'yicha qayta ochiladi, indeks orqali sinxronlanadi); ko'chirilgan fayllar eski kanaldan o'qiladi. Litsenziya: GPL-3.0-only |
 | 11 | ✅ | Zaxira rejim: WinFsp'siz ichki WebDAV (`TgDisk.Mount.WebDav`, 127.0.0.1 + tasodifiy token, PROPFIND/GET-Range/PUT/MKCOL/MOVE/DELETE/LOCK), `net use` bilan administratorsiz disk harfiga ulanadi; `AppConfig.MountMode` = auto/winfsp/webdav. Windows'da sinalmagan: WebClient xizmati va 50 MB fayl limiti (`FileSizeLimitInBytes`) |
 | 12 | ✅ | QR bilan kirish: `ITelegramGateway.QrLoginStepAsync` (WTelegram `LoginWithQRCode`, 2FA bilan), wizard'da "QR bilan kirish" (QRCoder, MIT), vault'da `phone=qr` belgisi. Haqiqiy Telegram bilan sinalmagan |
-| 13 | ✅ | XAML va oyna xabarlari to'liq uz/en/ru (til ilova ishga tushganda bir marta tanlanadi) |
+| 13 | ✅ | XAML va oyna xabarlari to'liq uz/en/ru (til 17-bosqichdan keyin ishlayotganda ham almashadi) |
 | 14 | ✅ | Ichki fayl menejeri (`FileManagerViewModel` + `FileManagerWindow`): ko'rish, yuklash/yuklab olish (papkalar rekursiv, drag&drop), yangi papka, nom o'zgartirish, o'chirish, filtr; disksiz rejim `MountMode=manager` / "Faqat fayl menejeri" tugmasi. WPF oynasi Windows'da sinalmagan |
 | 15 | ✅ | Kod imzosi: build/publish.ps1, build/sign.ps1, CI va release workflow, docs/SIGNING.md (haqiqiy imzo hali bajarilmagan, skriptlar Windows'da sinalmagan) |
 | 16 | ✅ | Cloud Files API rejimi (`MountMode="cloud"`, `CloudRoot`): placeholder + hydration + mahalliy o'zgarishlarni yuklash. Faqat kompilyatsiya va yadro testlari — Windows'da sinalmagan |
 | 17 | ✅ | Tilni ishlayotganda almashtirish: bosh oynada til tanlagich, `AppController.SetLanguage`, oynalar qayta yaratiladi (UI Windows'da sinalmagan) |
-| 18+ | ⏳ | Yakuniy tekshiruv |
+| 18 | ✅ | Yakuniy tekshiruv: Release build 0 ogohlantirish/0 xato, 235 test o'tdi, repoda sirlar yo'q |
+
+## Holat (yakuniy tekshiruv)
+
+- **Linux'da tekshirilgan:** `Core`, `Infrastructure`, `Telegram` (fake gateway), `Engine`, `Mount` (jumladan `DriveFileSystem`, `CloudSyncCore`), `WebDav`, `Presentation` — jami 235 avtomatik test.
+- **Faqat kompilyatsiya qilingan, Windows'da ishga tushirilmagan:** barcha WPF oynalari va tray (`TgDisk.App`), `TgDisk.Mount.WinFsp`, `TgDisk.Mount.CloudFiles`, WebDAV'ni `net use` bilan ulash, `build/*.ps1`, publish profili.
+- **Haqiqiy Telegram bilan sinalmagan:** `WTelegramGateway` (kirish, QR, yuklash/yuklab olish, papka-kanallar, FLOOD_WAIT).
+- **Ma'lum cheklov:** `WinFspFileSystem.Read` hozircha sinxron (asinxron `STATUS_PENDING` varianti TODO); kod imzosi hali bajarilmagan (`docs/SIGNING.md`).
+- **Birinchi Windows sinovi tavsiyasi:** (1) `dotnet publish` va ishga tushirish, (2) alohida Telegram akkaunt bilan kirish, (3) kichik fayl yuklab-o'qish, (4) shifrlashni yoqib qayta tekshirish, (5) so'ng WinFsp/WebDAV/Cloud Files rejimlarini birma-bir sinash.
 
 ## Ishlatish
 

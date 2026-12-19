@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0-windows</TargetFramework><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
+  <!-- Vanara (MIT): cldapi.dll (Windows Cloud Files API) P/Invoke qobig'i. -->
+  <ItemGroup>
+    <PackageReference Include="Vanara.PInvoke.CldApi" Version="5.0.8" />
+    <ProjectReference Include="..\TgDisk.Mount\TgDisk.Mount.csproj" />
+  </ItemGroup>
+</Project>

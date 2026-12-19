@@ -125,9 +125,10 @@ public sealed class AppController : ObservableObject
         managerOnly |= Config.MountMode == "manager";
         try
         {
-            var winfsp = managerOnly ? null : _hosts.DetectWinFsp();
-            bool winfspOk = managerOnly || winfsp is { IsSupported: true };
-            var fallback = !managerOnly && (Config.MountMode == "webdav" || (!winfspOk && Config.MountMode == "auto")) ? _hosts.CreateFallbackHost(_log) : null;
+            var cloud = !managerOnly && Config.MountMode == "cloud" ? _hosts.CreateCloudHost(_log) : null;
+            var winfsp = managerOnly || cloud is not null ? null : _hosts.DetectWinFsp();
+            bool winfspOk = managerOnly || cloud is not null || winfsp is { IsSupported: true };
+            var fallback = cloud ?? (!managerOnly && (Config.MountMode == "webdav" || (!winfspOk && Config.MountMode == "auto")) ? _hosts.CreateFallbackHost(_log) : null);
             if (!winfspOk && fallback is null)
             {
                 Message = winfsp is null ? Strings.WinFspMissing : Strings.WinFspOld;
@@ -159,14 +160,20 @@ public sealed class AppController : ObservableObject
             else
             {
                 _host = fallback ?? _hosts.CreateHost(_log);
-                await _host.MountAsync(_fs, new MountOptions(Config.DriveLetter, "TgDisk", (long)Config.TotalSizeGiB << 30), ct).ConfigureAwait(false);
-                Message = fallback is null ? null : (_host.AccessInfo is { } url ? Strings.FallbackUnmapped(url) : Strings.FallbackActive);
+                await _host.MountAsync(_fs, new MountOptions(Config.DriveLetter, "TgDisk", (long)Config.TotalSizeGiB << 30,
+                    RootDir: cloud is null ? null : CloudRootDir()), ct).ConfigureAwait(false);
+                Message = cloud is not null ? Strings.CloudActive(_host.AccessInfo ?? CloudRootDir())
+                    : fallback is null ? null : (_host.AccessInfo is { } url ? Strings.FallbackUnmapped(url) : Strings.FallbackActive);
             }
             State = AppState.Mounted;
             StartSyncLoop();
         }
         catch (Exception e) when (e is not OperationCanceledException) { Fail(e); }
     }
+
+    private string CloudRootDir() => string.IsNullOrWhiteSpace(Config.CloudRoot)
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "TgDisk")
+        : Config.CloudRoot!;
 
     // ---------------- shifrlash ----------------
 

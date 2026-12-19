@@ -100,6 +100,9 @@ public static class Strings
     public static string PendingUploadsLeft(int n) => T($"{n} ta fayl yuklanmagan; keyingi ishga tushirishda davom etadi.",
         $"{n} file(s) not uploaded yet; will continue on next start.", $"Не загружено файлов: {n}; продолжится при следующем запуске.");
 
+    public static string CloudActive(string root) => T($"Cloud Files rejimi: fayllar «{root}» papkasida (kerak bo'lganda yuklanadi).",
+        $"Cloud Files mode: files appear in “{root}” (downloaded on demand).",
+        $"Режим Cloud Files: файлы в папке «{root}» (загружаются по требованию).");
     public static string FallbackActive => T("WinFsp yo'q — zaxira WebDAV rejimi ishlayapti (administrator huquqi kerak emas).",
         "WinFsp is missing — the fallback WebDAV mode is active (no administrator rights needed).",
         "WinFsp не найден — работает резервный режим WebDAV (права администратора не нужны).");

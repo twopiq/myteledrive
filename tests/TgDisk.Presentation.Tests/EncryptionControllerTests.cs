@@ -224,6 +224,27 @@ public class FallbackModeTests
     }
 
     [Fact]
+    public async Task CloudMode_UsesCloudHost_WithoutWinFsp_AndPassesRootDir()
+    {
+        var (sb, c) = await StartAsync(s => { s.Config = s.Config with { MountMode = "cloud", CloudRoot = @"D:\Sync" }; s.Hosts.Install = null; s.Hosts.Cloud = new FakeHost(); });
+        using var _ = sb;
+        Assert.Equal(AppState.Mounted, c.State);
+        Assert.True(sb.Hosts.Cloud!.IsMounted);
+        Assert.Equal(@"D:\Sync", sb.Hosts.Cloud.Options!.RootDir);
+        Assert.Contains(@"D:\Sync", c.Message);
+        Assert.False(sb.Hosts.Host.IsMounted);
+    }
+
+    [Fact]
+    public async Task CloudMode_WithoutCloudHost_FallsBackToWinFsp()
+    {
+        var (sb, c) = await StartAsync(s => s.Config = s.Config with { MountMode = "cloud" });
+        using var _ = sb;
+        Assert.Equal(AppState.Mounted, c.State);
+        Assert.True(sb.Hosts.Host.IsMounted);
+    }
+
+    [Fact]
     public void MountMode_Normalizes()
     {
         Assert.Equal("auto", new AppConfig { MountMode = "zzz" }.Normalize().MountMode);

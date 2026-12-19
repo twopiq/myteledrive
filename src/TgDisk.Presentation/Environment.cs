@@ -20,6 +20,8 @@ public interface IDriveHostFactory
     IVirtualDriveHost CreateHost(Action<string>? log);
     /// <summary>WinFsp'siz zaxira host (WebDAV). null — zaxira rejim yo'q.</summary>
     IVirtualDriveHost? CreateFallbackHost(Action<string>? log) => null;
+    /// <summary>Windows Cloud Files API hosti (MountMode "cloud"). null — qo'llab-quvvatlanmaydi.</summary>
+    IVirtualDriveHost? CreateCloudHost(Action<string>? log) => null;
 }
 
 public sealed record LoginResult(ISecretVault Vault, ITelegramGateway Gateway);

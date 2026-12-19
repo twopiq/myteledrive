@@ -23,6 +23,8 @@ public sealed record AppConfig
     public bool FolderChannels { get; init; }
     /// <summary>"auto": WinFsp bo'lsa u, aks holda WebDAV zaxira; "winfsp": faqat WinFsp; "webdav": har doim WebDAV; "manager": disksiz, faqat ichki fayl menejeri.</summary>
     public string MountMode { get; init; } = "auto";
+    /// <summary>Faqat MountMode="cloud" (Windows Cloud Files / Files On-Demand) uchun sinxron papka (NTFS). Bo'sh — %USERPROFILE%\TgDisk.</summary>
+    public string? CloudRoot { get; init; }
 
     private static readonly Regex Drive = new(@"^[A-Za-z]:$", RegexOptions.Compiled);
 
@@ -37,7 +39,7 @@ public sealed record AppConfig
         TotalSizeGiB = Math.Clamp(TotalSizeGiB, 1, 1 << 20),
         SyncIntervalSeconds = SyncIntervalSeconds <= 0 ? 0 : Math.Clamp(SyncIntervalSeconds, 15, 86400),
         ControlChannelTitle = string.IsNullOrWhiteSpace(ControlChannelTitle) ? "TgDisk" : ControlChannelTitle.Trim(),
-        MountMode = MountMode is "winfsp" or "webdav" or "manager" ? MountMode : "auto",
+        MountMode = MountMode is "winfsp" or "webdav" or "manager" or "cloud" ? MountMode : "auto",
         Language = Language is "uz" or "en" or "ru" ? Language : "uz",
         DeviceId = DeviceId == Guid.Empty ? Guid.NewGuid() : DeviceId,
     };

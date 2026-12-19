@@ -51,6 +51,8 @@ public sealed class FakeHosts : IDriveHostFactory
     public WinFspInstall? DetectWinFsp() => Install;
     public IVirtualDriveHost CreateHost(Action<string>? log) => Host;
     public FakeHost? Fallback;
+    public FakeHost? Cloud;
+    public IVirtualDriveHost? CreateCloudHost(Action<string>? log) => Cloud;
     public IVirtualDriveHost? CreateFallbackHost(Action<string>? log) => Fallback;
 }
 

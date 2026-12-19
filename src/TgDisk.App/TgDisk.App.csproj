@@ -19,6 +19,7 @@
     <ProjectReference Include="..\TgDisk.Presentation\TgDisk.Presentation.csproj" />
     <ProjectReference Include="..\TgDisk.Mount.WinFsp\TgDisk.Mount.WinFsp.csproj" />
     <ProjectReference Include="..\TgDisk.Mount.WebDav\TgDisk.Mount.WebDav.csproj" />
+    <ProjectReference Include="..\TgDisk.Mount.CloudFiles\TgDisk.Mount.CloudFiles.csproj" />
     <ProjectReference Include="..\TgDisk.Telegram\TgDisk.Telegram.csproj" />
   </ItemGroup>
 </Project>

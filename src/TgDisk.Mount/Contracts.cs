@@ -5,7 +5,7 @@ namespace TgDisk.Mount;
 public sealed record MountCapabilities(long MaxFileSize, bool SupportsRandomWrite, string Kind);
 
 public sealed record MountOptions(string DriveLetter, string VolumeLabel = "TgDisk", long TotalSizeBytes = 1L << 40,
-    uint DebugLogFlags = 0);
+    uint DebugLogFlags = 0, string? RootDir = null);
 
 /// <summary>Virtual disk hosti (WinFsp, kelajakda Cloud Files / ichki menejer).</summary>
 public interface IVirtualDriveHost : IAsyncDisposable

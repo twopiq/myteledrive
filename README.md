@@ -31,6 +31,7 @@ Telegram'ni Windows diskiga aylantiruvchi portable C#/.NET 10 dastur (reja: Tele
 - **Faqat kompilyatsiya qilingan, Windows'da ishga tushirilmagan:** barcha WPF oynalari va tray (`TgDisk.App`), `TgDisk.Mount.WinFsp`, `TgDisk.Mount.CloudFiles`, WebDAV'ni `net use` bilan ulash, `build/*.ps1`, publish profili.
 - **Haqiqiy Telegram bilan sinalmagan:** `WTelegramGateway` (kirish, QR, yuklash/yuklab olish, papka-kanallar, FLOOD_WAIT).
 - **Ma'lum cheklov:** `WinFspFileSystem.Read` hozircha sinxron (asinxron `STATUS_PENDING` varianti TODO); kod imzosi hali bajarilmagan (`docs/SIGNING.md`).
+- **Windows'da sinash qo'llanmasi:** `docs/WINDOWS_TEST.md` (bosqichma-bosqich kontrol ro'yxat).
 - **Birinchi Windows sinovi tavsiyasi:** (1) `dotnet publish` va ishga tushirish, (2) alohida Telegram akkaunt bilan kirish, (3) kichik fayl yuklab-o'qish, (4) shifrlashni yoqib qayta tekshirish, (5) so'ng WinFsp/WebDAV/Cloud Files rejimlarini birma-bir sinash.
 
 ## Ishlatish

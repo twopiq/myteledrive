@@ -364,3 +364,47 @@ public class UploadProgressTextTests
         Assert.True(TrayMenuModel.Tooltip(AppState.Mounted, 3, "50% · ~7 daq").Length <= 63);
     }
 }
+
+public class StopTests
+{
+    /// <summary>Regressiya (Windows'da topilgan): katta yuklash ketayotganda chiqish qotib qolardi.</summary>
+    [Fact]
+    public async Task Stop_DoesNotWaitForLongUpload_AndKeepsFileQueued()
+    {
+        using var sb = new Sandbox();
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        sb.Env.Tg.UploadGate = ct => Task.Delay(Timeout.Infinite, ct); // yuklash hech qachon tugamaydi
+        var c = sb.Controller();
+        c.StopGracePeriod = TimeSpan.FromMilliseconds(300); c.StopHardLimit = TimeSpan.FromSeconds(5);
+        await c.InitializeAsync();
+        Assert.Equal(AppState.Mounted, c.State);
+
+        var engine = c.Engine!;
+        var n = engine.CreateFile("big.bin");
+        await engine.PrepareWriteAsync(n.Id, true); engine.Write(n.Id, 0, new byte[1 << 20]);
+        var upload = Task.Run(() => engine.FlushAsync(n.Id)); // abadiy bloklanadi
+        await Task.Delay(300);
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var stop = c.StopAsync();
+        Assert.Same(stop, await Task.WhenAny(stop, Task.Delay(TimeSpan.FromSeconds(15))));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"chiqish juda sekin: {sw.Elapsed}");
+        Assert.Equal(AppState.Stopped, c.State);
+        Assert.Equal(1, engine.PendingUploads); // fayl yo'qolmadi — keyingi ishga tushirishda davom etadi
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => upload);
+    }
+
+    [Fact]
+    public async Task Stop_WithShortUploads_FinishesThemFirst()
+    {
+        using var sb = new Sandbox();
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        var c = sb.Controller();
+        await c.InitializeAsync();
+        var engine = c.Engine!;
+        var n = engine.CreateFile("small.bin");
+        await engine.PrepareWriteAsync(n.Id, true); engine.Write(n.Id, 0, new byte[1000]);
+        await c.StopAsync();
+        Assert.Equal(AppState.Stopped, c.State);
+    }
+}

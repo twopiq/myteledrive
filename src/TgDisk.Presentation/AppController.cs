@@ -386,6 +386,11 @@ public sealed class AppController : ObservableObject
     }
 
     /// <summary>Xavfsiz uzish: avval kutayotgan yuklashlar, keyin disk, keyin sessiya.</summary>
+    /// <summary>Chiqishda kichik yuklashlarni tugatish uchun muhlat; undan keyin yuklash bekor qilinadi.</summary>
+    public TimeSpan StopGracePeriod { get; set; } = TimeSpan.FromSeconds(8);
+    /// <summary>Bekor qilingandan keyin uzish tugashini kutish chegarasi.</summary>
+    public TimeSpan StopHardLimit { get; set; } = TimeSpan.FromSeconds(10);
+
     public async Task StopAsync()
     {
         if (State is AppState.Stopped or AppState.Stopping) return;
@@ -393,12 +398,27 @@ public sealed class AppController : ObservableObject
         try
         {
             if (_syncLoop is not null) { _syncLoop.Cancel(); try { await (_syncLoopTask ?? Task.CompletedTask).ConfigureAwait(false); } catch (OperationCanceledException) { } }
-            if (_host is not null) await _host.UnmountAsync(CancellationToken.None).ConfigureAwait(false); // ichida FlushAll
+            // Muloyim to'xtatish: kichik fayllar yuklanib ulgurishi uchun qisqa muhlat; katta yuklash tugamasa BEKOR qilinadi
+            // (fayl staging/outbox'da qoladi va keyingi ishga tushirishda davom etadi) — dastur hech qachon yuklash tugashini kutib qotib qolmaydi.
+            var graceful = Task.Run(async () =>
+            {
+                if (_host is not null) await _host.UnmountAsync(CancellationToken.None).ConfigureAwait(false); // ichida FlushAll
+                if (_engine is not null)
+                    try { await _engine.RunOutboxAsync().ConfigureAwait(false); }
+                    catch (OperationCanceledException) { }
+                    catch (Exception e) { _log("Chiqishda yuklash xatosi: " + e.Message); }
+            });
+            if (await Task.WhenAny(graceful, Task.Delay(StopGracePeriod)).ConfigureAwait(false) != graceful)
+            {
+                _log($"Chiqish: yuklash {StopGracePeriod.TotalSeconds:0} soniyada tugamadi — bekor qilinmoqda (fayl keyingi ishga tushirishda davom etadi).");
+                _engine?.CancelUploads();
+                if (await Task.WhenAny(graceful, Task.Delay(StopHardLimit)).ConfigureAwait(false) != graceful)
+                    _log("Chiqish: uzish tugamadi, majburan davom etilmoqda.");
+            }
             if (_engine is not null)
             {
-                try { await _engine.RunOutboxAsync().ConfigureAwait(false); } catch (Exception e) { _log("Chiqishda yuklash xatosi: " + e.Message); }
                 if (_engine.PendingUploads > 0) Message = Strings.PendingUploadsLeft(_engine.PendingUploads);
-                await _engine.DisposeAsync().ConfigureAwait(false);
+                if (graceful.IsCompleted) await _engine.DisposeAsync().ConfigureAwait(false);
             }
             _fs?.Dispose(); _meta?.Dispose();
             if (_gateway is not null) await _gateway.DisposeAsync().ConfigureAwait(false);

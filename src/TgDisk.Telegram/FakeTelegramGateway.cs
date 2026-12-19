@@ -33,6 +33,8 @@ public sealed class FakeTelegramGateway : ITelegramGateway
     public int FloodSeconds { get; set; } = 1;
     /// <summary>Keyingi N ta chaqiruv vaqtinchalik xato beradi.</summary>
     public int TransientNext { get; set; }
+    /// <summary>Test: har bir yuklash boshida kutiladi (uzoq yuklashni taqlid qilish). ct bekor qilinsa OperationCanceledException.</summary>
+    public Func<CancellationToken, Task>? UploadGate { get; set; }
     public int ReadBlockCalls { get; private set; }
     public int FileRefRefreshes { get; private set; }
 
@@ -106,6 +108,7 @@ public sealed class FakeTelegramGateway : ITelegramGateway
         string caption, IProgress<long>? progress, CancellationToken ct)
     {
         RequireLogin();
+        if (UploadGate is { } gate) await gate(ct);
         try { Inject(); }
         catch { await data.DisposeAsync(); throw; } // WTelegramClient kabi: xatodan keyin oqim yopiladi
         long max = IsPremium ? 4_194_304_000L : 2_097_152_000L;

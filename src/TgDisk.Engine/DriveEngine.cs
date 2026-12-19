@@ -56,6 +56,10 @@ public sealed class DriveEngine : IAsyncDisposable
     private readonly ConcurrentDictionary<Guid, (long NextOffset, int Streak)> _seq = new();
     private readonly ConcurrentBag<Task> _background = new();
     private readonly SemaphoreSlim _outboxLock = new(1, 1);
+    private readonly CancellationTokenSource _shutdown = new();
+
+    /// <summary>Chiqishda: davom etayotgan yuklashlarni to'xtatadi (fayllar staging va outbox'da qoladi, keyingi ishga tushirishda davom etadi).</summary>
+    public void CancelUploads() { try { _shutdown.Cancel(); } catch (ObjectDisposedException) { } }
 
     private sealed class Staging(FileStream fs)
     {
@@ -377,6 +381,8 @@ public sealed class DriveEngine : IAsyncDisposable
     /// <summary>Outbox'dagi barcha fayllarni yuklaydi (dastur qayta ishga tushganda ham chaqiriladi).</summary>
     public async Task RunOutboxAsync(CancellationToken ct = default)
     {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _shutdown.Token);
+        ct = linked.Token;
         await _outboxLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {

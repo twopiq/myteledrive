@@ -147,11 +147,20 @@ public partial class App : Application
     {
         if (_quitting) return;
         _quitting = true;
-        try { if (_controller is not null) await _controller.StopAsync(); }
+        try
+        {
+            if (_controller is not null)
+            {
+                var stop = _controller.StopAsync();
+                if (await Task.WhenAny(stop, Task.Delay(TimeSpan.FromSeconds(30))) != stop) _log?.Write("Chiqish 30 soniyada tugamadi — majburiy yopilmoqda.");
+            }
+        }
         finally
         {
             _tray?.Dispose(); _showSignal?.Dispose(); _single?.Dispose();
             Shutdown(0);
+            // Qotib qolgan oqimlar jarayonni ushlab qolmasligi uchun: oddiy chiqish 3 soniyada bo'lmasa, majburan.
+            new Thread(() => { Thread.Sleep(3000); Environment.Exit(0); }) { IsBackground = true }.Start();
         }
     }
 }

@@ -111,4 +111,34 @@ public class UploadRetryTests
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
     }
+
+    /// <summary>Regressiya (Windows): yuklanayotgan faylni o'qish (masalan .exe ishga tushirish) yuklash tugashini KUTMASligi kerak.</summary>
+    [Fact]
+    public async Task Read_during_upload_does_not_block_on_upload()
+    {
+        var tg = new TgDisk.Telegram.FakeTelegramGateway();
+        await tg.BeginLoginAsync("+1", default); await tg.SubmitLoginAsync("12345", default);
+        var dir = Path.Combine(Path.GetTempPath(), "rb-" + Guid.NewGuid().ToString("N"));
+        var release = new TaskCompletionSource();
+        try
+        {
+            using var meta = new TgDisk.Core.Metadata.MetadataStore(Path.Combine(dir, "i"), Guid.NewGuid());
+            await using var e = new DriveEngine(meta, tg, await tg.EnsureChannelAsync("TgDisk", default), new BlockCache(Path.Combine(dir, "c"), 1 << 20),
+                Path.Combine(dir, "s"), Path.Combine(dir, "o.txt"), new EngineOptions(2 << 20, 0), new TgDisk.Telegram.FloodPolicy((_, _) => Task.CompletedTask));
+            var data = new byte[3 << 20]; new Random(2).NextBytes(data);
+            var n = e.CreateFile("b.bin");
+            await e.PrepareWriteAsync(n.Id, true); e.Write(n.Id, 0, data);
+            tg.UploadGate = ct => release.Task;
+            var flush = e.FlushAsync(n.Id);
+            await Task.Delay(300); // yuklash Gate'ni ushlab, Telegram'da kutmoqda
+            var back = new byte[1 << 20];
+            var read = e.ReadAsync(n.Id, 1 << 20, back);
+            Assert.Same(read, await Task.WhenAny(read, Task.Delay(5000))); // yuklash tugamagan bo'lsa ham o'qish qaytishi shart
+            Assert.Equal(1 << 20, await read);
+            Assert.Equal(data.AsSpan(1 << 20, 1 << 20).ToArray(), back);
+            release.SetResult();
+            await flush;
+        }
+        finally { release.TrySetResult(); try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
 }

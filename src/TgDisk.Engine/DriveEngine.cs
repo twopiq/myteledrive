@@ -182,18 +182,30 @@ public sealed class DriveEngine : IAsyncDisposable
 
         if (_staging.TryGetValue(nodeId, out var st)) // yozilayotgan/yuklanmagan fayl — staging'dan
         {
-            await st.Gate.WaitAsync(ct).ConfigureAwait(false);
-            try
+            // MUHIM: yuklash (RunOutboxAsync) Gate'ni butun yuklash davomida ushlab turadi. Shuning uchun o'qish Gate'ni KUTMAYDI —
+            // aks holda yuklanayotgan faylni (masalan, .exe) ochish daqiqalarga qotib, Windows "fayl tizimi tanilmadi" xatosini beradi.
+            // O'rniga pozitsion o'qish (RandomAccess): oqim pozitsiyasiga tegmaydi, yozuvchi/xeshlovchi bilan to'qnashmaydi.
+            if (!st.Closed)
             {
-                if (!st.Closed)
+                bool locked = st.Gate.Wait(0); // bo'sh bo'lsa: yozilgan, lekin bufferdagi baytlar ko'rinishi uchun flush
+                try
                 {
-                    if (offset >= st.Fs.Length) return 0;
-                    int n = (int)Math.Min(dest.Length, st.Fs.Length - offset);
-                    st.Fs.Seek(offset, SeekOrigin.Begin);
-                    return await st.Fs.ReadAtLeastAsync(dest[..n], n, false, ct).ConfigureAwait(false);
+                    if (locked) st.Fs.Flush();
+                    long len = st.Fs.Length;
+                    if (offset >= len) return 0;
+                    int n = (int)Math.Min(dest.Length, len - offset);
+                    int got = 0;
+                    while (got < n)
+                    {
+                        int r = RandomAccess.Read(st.Fs.SafeFileHandle, dest.Span.Slice(got, n - got), offset + got);
+                        if (r <= 0) break;
+                        got += r;
+                    }
+                    return got;
                 }
+                catch (ObjectDisposedException) { /* staging yuklanib yopildi — pastda yangi versiyadan o'qiladi */ }
+                finally { if (locked) st.Gate.Release(); }
             }
-            finally { st.Gate.Release(); }
             node = _meta.Get(nodeId) ?? throw new FileNotFoundException(); // staging yuklanib yopilgan — yangi versiya
         }
 

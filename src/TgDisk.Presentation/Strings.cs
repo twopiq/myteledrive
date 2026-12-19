@@ -93,6 +93,15 @@ public static class Strings
     public static string TrayOpenDrive => T("Diskni ochish", "Open drive", "Открыть диск");
     public static string TraySync => T("Hozir sinxronlash", "Sync now", "Синхронизировать");
     public static string TrayQuit => T("Chiqish", "Quit", "Выход");
+    public static string DurHours(int h, int m) => T($"{h} soat {m} daq", $"{h} h {m} min", $"{h} ч {m} мин");
+    public static string DurMinutes(int m) => T($"{m} daq", $"{m} min", $"{m} мин");
+    public static string DurSeconds(int s) => T($"{s} soniya", $"{s} s", $"{s} с");
+    public static string UpHashing(string name, int pct) => T($"{name}: SHA-256 hisoblanmoqda {pct}%", $"{name}: computing SHA-256 {pct}%", $"{name}: вычисление SHA-256 {pct}%");
+    public static string UpProgress(string name, int pct, string done, string total, string speed, string? eta, int queued) =>
+        $"{name}: {pct}% ({done} / {total})" + (speed.Length > 0 ? $" · {speed}" : "")
+        + (eta is null ? T(" · vaqt hisoblanmoqda…", " · estimating…", " · оценка времени…") : T($" · taxminan {eta} qoldi", $" · about {eta} left", $" · осталось около {eta}"))
+        + (queued > 0 ? T($" · navbatda yana {queued} ta fayl", $" · {queued} more file(s) queued", $" · в очереди ещё файлов: {queued}") : "");
+    public static string UpShort(int pct, string? eta) => eta is null ? $"{pct}%" : $"{pct}% · ~{eta}";
     public static string Uploading(int n) => T($"{n} yuklanmoqda", $"{n} uploading", $"загружается: {n}");
 
     // AppController xabarlari

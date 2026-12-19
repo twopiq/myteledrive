@@ -52,12 +52,16 @@ public partial class App : Application
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion?.Split('+')[0] ?? "0.0.0";
         var updates = new TgDisk.Updates.GitHubUpdateService(TgDisk.Updates.GitHubUpdateService.CreateClient(), config.UpdateRepo);
         _controller = new AppController(paths, config, env, new WinFspHostFactory(), log, updates, version);
-        _tray = new TrayIcon(() => _controller.State, () => _controller.PendingUploads);
+        _tray = new TrayIcon(() => _controller.State, () => _controller.PendingUploads,
+            () => _controller.UploadProgress is { } p ? UploadProgressText.Short(p) : null);
         _tray.ActionInvoked += OnTray;
         _main = new MainWindow(_controller, StartWizard, Quit);
         _controller.LanguageChanged += _ => Dispatcher.BeginInvoke(OnLanguageChanged);
         _controller.StateChanged += st => Dispatcher.BeginInvoke(() => OnState(st, env));
 
+        var ui = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        ui.Tick += (_, _) => { if (_controller.PendingUploads > 0 || _controller.UploadProgress is not null) { _tray?.Refresh(); if (_main is { IsVisible: true }) _main.Update(); } };
+        ui.Start();
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromHours(24) };
         timer.Tick += async (_, _) => await _controller.CheckForUpdateAsync();
         timer.Start();

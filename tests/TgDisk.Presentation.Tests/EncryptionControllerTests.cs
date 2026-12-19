@@ -331,3 +331,36 @@ public class UpdateControllerTests
     [Fact]
     public void Defaults_are_safe() { var c = new AppConfig(); Assert.True(c.CheckUpdates); Assert.Equal("twopiq/myteledrive", c.UpdateRepo); }
 }
+
+public class UploadProgressTextTests
+{
+    private static TgDisk.Engine.UploadProgressInfo Up(double frac, TimeSpan? eta, int q = 0) =>
+        new("film.mkv", TgDisk.Engine.UploadPhase.Uploading, (long)(frac * 2_000_000_000), 2_000_000_000, 5_000_000, eta, q, 0);
+
+    [Theory]
+    [InlineData(5, "5 soniya")] [InlineData(90, "2 daq")] [InlineData(3000, "50 daq")] [InlineData(4500, "1 soat 15 daq")]
+    public void Duration_uz(int secs, string expected)
+    {
+        using var _ = Strings.Override("uz");
+        Assert.Equal(expected, UploadProgressText.Duration(TimeSpan.FromSeconds(secs)));
+    }
+
+    [Fact]
+    public void Full_text_localized_and_contains_numbers()
+    {
+        using (Strings.Override("uz")) { var t = UploadProgressText.Full(Up(0.5, TimeSpan.FromMinutes(7), 2)); Assert.Contains("50%", t); Assert.Contains("film.mkv", t); Assert.Contains("taxminan 7 daq qoldi", t); Assert.Contains("yana 2 ta", t); Assert.Contains("/s", t); }
+        using (Strings.Override("en")) Assert.Contains("about 7 min left", UploadProgressText.Full(Up(0.5, TimeSpan.FromMinutes(7))));
+        using (Strings.Override("ru")) Assert.Contains("осталось около 7 мин", UploadProgressText.Full(Up(0.5, TimeSpan.FromMinutes(7))));
+    }
+
+    [Fact]
+    public void Unknown_eta_and_hashing_and_short()
+    {
+        using var _ = Strings.Override("uz");
+        Assert.Contains("hisoblanmoqda", UploadProgressText.Full(Up(0.1, null)));
+        var h = new TgDisk.Engine.UploadProgressInfo("a", TgDisk.Engine.UploadPhase.Hashing, 50, 100, 0, null, 0, 0);
+        Assert.Contains("SHA-256", UploadProgressText.Full(h)); Assert.Equal("50%", UploadProgressText.Short(h));
+        Assert.Equal("50% · ~7 daq", UploadProgressText.Short(Up(0.5, TimeSpan.FromMinutes(7))));
+        Assert.True(TrayMenuModel.Tooltip(AppState.Mounted, 3, "50% · ~7 daq").Length <= 63);
+    }
+}

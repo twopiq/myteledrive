@@ -370,6 +370,10 @@ public sealed class DriveEngine : IAsyncDisposable
 
     public int PendingUploads => _outbox.Pending.Count;
 
+    /// <summary>Joriy yuklash: foiz, tezlik, qolgan vaqt (yuklash bo'lmasa null).</summary>
+    public UploadProgressInfo? UploadProgress => _progress.Snapshot();
+    private readonly UploadProgressTracker _progress = new();
+
     /// <summary>Outbox'dagi barcha fayllarni yuklaydi (dastur qayta ishga tushganda ham chaqiriladi).</summary>
     public async Task RunOutboxAsync(CancellationToken ct = default)
     {
@@ -385,13 +389,15 @@ public sealed class DriveEngine : IAsyncDisposable
                 await st.Gate.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
+                    var others = _outbox.Pending.Where(x => x != id).Select(x => _meta.Get(x)).Where(n => n is not null).ToList();
+                    _progress.Begin(node.Name, st.Fs.Length, others.Count, others.Sum(n => n!.Size));
                     await UploadAsync(node, st, ct).ConfigureAwait(false);
                     // yopish gate ichida: yuklash va yopish orasida yozuv sirg'alib o'tib yo'qolmaydi
                     st.Dirty = false; st.Closed = true;
                     _outbox.Remove(id);
                     DropStaging(id);
                 }
-                finally { st.Gate.Release(); }
+                finally { st.Gate.Release(); _progress.End(); }
             }
         }
         finally { _outboxLock.Release(); }
@@ -411,7 +417,15 @@ public sealed class DriveEngine : IAsyncDisposable
 
         string path = StagingPath(node.Id);
         st.Fs.Seek(0, SeekOrigin.Begin);
-        string sha = Convert.ToHexString(await SHA256.HashDataAsync(st.Fs, ct).ConfigureAwait(false)).ToLowerInvariant();
+        string sha;
+        using (var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+        {
+            var hbuf = new byte[1 << 20]; long hashed = 0; int hr;
+            while ((hr = await st.Fs.ReadAsync(hbuf, ct).ConfigureAwait(false)) > 0)
+            { hasher.AppendData(hbuf, 0, hr); hashed += hr; _progress.ReportHashed(hashed); }
+            sha = Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
+        }
+        _progress.StartUploading();
 
         int version = (old?.Version ?? 0) + 1;
         var crypto = Crypto;
@@ -427,6 +441,7 @@ public sealed class DriveEngine : IAsyncDisposable
         var plan = enc ? ChunkPlanner.PlanRaw(size, plainChunk) : ChunkPlanner.Plan(size, _opt.ChunkSize);
         var target = await ChannelForUploadAsync(node, ct).ConfigureAwait(false);
         var chunks = new List<Chunk>();
+        long uploadedBefore = 0;
         try
         {
             foreach (var span in plan)
@@ -439,7 +454,7 @@ public sealed class DriveEngine : IAsyncDisposable
                 var up = await _policy.ExecuteAsync(async () =>
                 {
                     Stream sub = new SubStream(path, span.Offset, span.Length);
-                    long uploadLen = span.Length;
+                    long uploadLen = span.Length, baseDone = uploadedBefore;
                     if (enc)
                     {
                         sub = new EncryptingReadStream(sub, span.Length, fileKey!, prefix!, node.Id.ToByteArray(), version,
@@ -447,9 +462,11 @@ public sealed class DriveEngine : IAsyncDisposable
                         uploadLen = SegmentCipher.CipherLength(span.Length);
                     }
                     await using (sub.ConfigureAwait(false))
-                        return await _tg.UploadStreamAsync(target, sub, uploadLen, fileName, header.ToCaption(), null, ct).ConfigureAwait(false);
+                        return await _tg.UploadStreamAsync(target, sub, uploadLen, fileName, header.ToCaption(),
+                            new Progress<long>(t => _progress.ReportUploaded(baseDone + (uploadLen <= 0 ? 0 : (long)((double)Math.Min(t, uploadLen) / uploadLen * span.Length)))), ct).ConfigureAwait(false);
                 }, ct).ConfigureAwait(false);
                 var l = up.Location;
+                uploadedBefore += span.Length; _progress.ReportUploaded(uploadedBefore);
                 chunks.Add(new Chunk(span.Index, span.Offset, span.Length, up.Channel.Id, up.MessageId, l.DocumentId, l.AccessHash, l.FileReference, l.DcId));
                 _channels[up.Channel.Id] = up.Channel;
             }

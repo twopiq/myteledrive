@@ -16,7 +16,7 @@ public static class TrayMenuModel
         new(TrayAction.Quit, Strings.TrayQuit, state != AppState.Stopping),
     ];
 
-    public static string Tooltip(AppState state, int pendingUploads)
+    public static string Tooltip(AppState state, int pendingUploads, string? progress = null)
     {
         var s = state switch
         {
@@ -25,7 +25,7 @@ public static class TrayMenuModel
             AppState.Connecting => Strings.StateConnecting, AppState.Mounted => Strings.StateMounted,
             AppState.Stopping => Strings.StateStopping, AppState.Stopped => Strings.StateStopped, _ => Strings.StateError,
         };
-        var text = pendingUploads > 0 ? $"TgDisk — {s} ({Strings.Uploading(pendingUploads)})" : $"TgDisk — {s}";
+        var text = pendingUploads > 0 ? $"TgDisk — {s} ({(progress is null ? Strings.Uploading(pendingUploads) : $"{pendingUploads}: {progress}")})" : $"TgDisk — {s}";
         return text.Length <= 63 ? text : text[..63]; // NotifyIcon.Text chegarasi
     }
 }

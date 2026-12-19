@@ -104,6 +104,8 @@ public sealed class AppController : ObservableObject
     public string? Message { get => _message; private set => SetProperty(ref _message, value); }
 
     public int PendingUploads => _engine?.PendingUploads ?? 0;
+    /// <summary>Joriy yuklash: foiz/tezlik/qolgan vaqt (yo'q bo'lsa null). UI taymer bilan so'raydi.</summary>
+    public TgDisk.Engine.UploadProgressInfo? UploadProgress => _engine?.UploadProgress;
     public string DrivePath => Config.DriveLetter + "\\";
 
     /// <summary>Dastur ochilganda chaqiriladi.</summary>

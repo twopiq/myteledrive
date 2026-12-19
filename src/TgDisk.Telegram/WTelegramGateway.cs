@@ -17,7 +17,7 @@ public sealed class WTelegramGateway : ITelegramGateway
     private User? _me;
     private string? _phone;
 
-    public WTelegramGateway(TelegramCredentials creds, Stream sessionStore, FloodPolicy? policy = null, int parallelTransfers = 4)
+    public WTelegramGateway(TelegramCredentials creds, Stream sessionStore, FloodPolicy? policy = null, int parallelTransfers = 8)
     {
         _policy = policy ?? new FloodPolicy();
         _client = new Client(what => what switch
@@ -28,7 +28,7 @@ public sealed class WTelegramGateway : ITelegramGateway
             "password" => OnPasswordRequested(),
             _ => null,
         }, sessionStore)
-        { ParallelTransfers = Math.Clamp(parallelTransfers, 1, 4) }; // R1: parallel ulanishlar ≤4
+        { ParallelTransfers = Math.Clamp(parallelTransfers, 1, 10) }; // Telegram tavsiyasi: ~10 parallel 512 KiB qism kanalni to'ldiradi; >10 FLOOD xavfi
     }
 
     public bool IsPremium => _me?.flags.HasFlag(User.Flags.premium) == true;

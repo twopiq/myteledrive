@@ -9,7 +9,9 @@ public sealed record AppConfig
     public int SchemaVersion { get; init; } = 1;
     public Guid DeviceId { get; init; } = Guid.NewGuid();
     public string DriveLetter { get; init; } = "T:";
-    public int ChunkSizeMiB { get; init; } = 1024;
+    public int ChunkSizeMiB { get; init; } = 512;
+    /// <summary>Bir vaqtda yuboriladigan 512 KiB qismlar soni (IDM'dagi "ulanishlar" kabi). 1..10; Telegram FLOOD_WAIT bersa, kamaytiring.</summary>
+    public int ParallelTransfers { get; init; } = 8;
     public int CacheMaxGiB { get; init; } = 2;
     public int ReadAheadMiB { get; init; } = 8;
     public int FlushDelaySeconds { get; init; } = 5;
@@ -36,6 +38,7 @@ public sealed record AppConfig
     {
         DriveLetter = Drive.IsMatch(DriveLetter ?? "") ? DriveLetter!.ToUpperInvariant() : "T:",
         ChunkSizeMiB = Math.Clamp(ChunkSizeMiB, 256, 3900),
+        ParallelTransfers = Math.Clamp(ParallelTransfers, 1, 10),
         CacheMaxGiB = Math.Clamp(CacheMaxGiB, 0, 1024),
         ReadAheadMiB = Math.Clamp(ReadAheadMiB, 0, 64),
         FlushDelaySeconds = Math.Clamp(FlushDelaySeconds, 0, 3600),

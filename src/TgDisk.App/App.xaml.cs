@@ -47,7 +47,7 @@ public partial class App : Application
         Action<string> log = _log.Write;
         log($"TgDisk ishga tushdi. Ma'lumotlar: {paths.Root}{(paths.UsingFallback ? " (zaxira joy)" : "")}");
 
-        var env = new RealEnvironment(paths, log);
+        var env = new RealEnvironment(paths, log, config.ParallelTransfers);
         var version = typeof(App).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion?.Split('+')[0] ?? "0.0.0";
         var updates = new TgDisk.Updates.GitHubUpdateService(TgDisk.Updates.GitHubUpdateService.CreateClient(), config.UpdateRepo);
@@ -117,7 +117,7 @@ public partial class App : Application
     private void StartWizard()
     {
         if (_wizard is not null) { _wizard.Activate(); return; }
-        var vm = new LoginWizardViewModel(new RealEnvironment(_controller!.PathsForUi, _log!.Write));
+        var vm = new LoginWizardViewModel(new RealEnvironment(_controller!.PathsForUi, _log!.Write, _controller.Config.ParallelTransfers));
         vm.Completed += async result => { _wizard?.Close(); _wizard = null; await _controller.CompleteLoginAsync(result); };
         _wizard = new WizardWindow(vm);
         _wizard.Closed += (_, _) => { if (!_quitting && _controller!.State == AppState.NeedsLogin) { /* qolsin: tray'dan "Kirish" */ } _wizard = null; };

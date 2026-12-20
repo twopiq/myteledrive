@@ -414,7 +414,7 @@ public sealed class DriveEngine : IAsyncDisposable
                     if (got != blockLen) throw new IOException($"Blok to'liq o'qilmadi ({got}/{blockLen}).");
                     break;
                 }
-                catch (Exception e) when (attempt < 3 && e is not OperationCanceledException)
+                catch (Exception e) when (attempt < 3 && e is not OperationCanceledException and not TelegramFloodException)
                 {
                     Log?.Invoke($"Blok o'qish xatosi (urinish {attempt}/3, hujjat {key.Doc}, blok {key.Block}): {e.GetType().Name}: {e.Message}");
                     await Task.Delay(attempt * 700).ConfigureAwait(false);

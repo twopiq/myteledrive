@@ -184,8 +184,11 @@ public sealed class WTelegramGateway : ITelegramGateway
                 }
                 catch (RpcException e) { throw Map(e); }
             }
-        }, ct).ConfigureAwait(false);
+        }, ForegroundFloodLimit, ct).ConfigureAwait(false);
     }
+
+    /// <summary>Fayl o'qishda shundan uzun FLOOD_WAIT kutilmaydi: o'qish xato bilan tugaydi (Explorer qotib qolmaydi). Fon vazifalari o'z siyosati bilan kutadi.</summary>
+    internal static readonly TimeSpan ForegroundFloodLimit = TimeSpan.FromSeconds(60);
 
     private async Task<DocLocation> RefreshAsync(DocLocation loc)
     {

@@ -19,6 +19,28 @@ public class FloodPolicyTests
     }
 
     [Fact]
+    public async Task FloodWait_LongerThanLimit_FailsFastWithoutWaiting()
+    {
+        var waits = new List<TimeSpan>();
+        var p = new FloodPolicy((t, _) => { waits.Add(t); return Task.CompletedTask; });
+        var ex = await Assert.ThrowsAsync<TelegramFloodException>(() =>
+            p.ExecuteAsync<int>(() => throw new TelegramFloodException(348), TimeSpan.FromSeconds(60), default));
+        Assert.Equal(348, ex.Seconds);
+        Assert.Empty(waits);
+    }
+
+    [Fact]
+    public async Task FloodWait_WithinLimit_IsStillWaited()
+    {
+        var waits = new List<TimeSpan>();
+        var p = new FloodPolicy((t, _) => { waits.Add(t); return Task.CompletedTask; });
+        int calls = 0;
+        var r = await p.ExecuteAsync(() => ++calls < 2 ? throw new TelegramFloodException(20) : Task.FromResult(7), TimeSpan.FromSeconds(60), default);
+        Assert.Equal(7, r);
+        Assert.Single(waits);
+    }
+
+    [Fact]
     public async Task Transient_BacksOffExponentially_ThenGivesUp()
     {
         var waits = new List<TimeSpan>();

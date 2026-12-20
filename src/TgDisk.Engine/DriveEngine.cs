@@ -510,11 +510,13 @@ public sealed class DriveEngine : IAsyncDisposable
 
     private Staging OpenStagingFile(Guid id, bool create)
     {
-        _retained.TryRemove(id, out _); // yozish boshlanadi — eski nusxa endi kesh emas
-        return _staging.GetOrAdd(id, _ =>
+        return _staging.GetOrAdd(id, _k =>
         {
+            // yozish boshlanadi: kesh sifatida saqlangan eski nusxa endi yaroqsiz — uni bo'shatib boshlaymiz (aks holda eski baytlar dum bo'lib qoladi)
+            bool wasRetained = _retained.TryRemove(id, out int _ver);
             var path = StagingPath(id);
-            var fs = new FileStream(path, create ? FileMode.OpenOrCreate : FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+            var mode = !create ? FileMode.Open : wasRetained ? FileMode.Create : FileMode.OpenOrCreate;
+            var fs = new FileStream(path, mode, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
             return new Staging(fs);
         });
     }

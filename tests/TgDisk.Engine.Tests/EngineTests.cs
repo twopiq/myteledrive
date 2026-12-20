@@ -87,6 +87,20 @@ public class DriveEngineTests
     }
 
     [Fact]
+    public async Task Overwrite_Shorter_AfterUpload_DoesNotKeepOldTail()
+    {
+        await using var e = await Env.CreateAsync(readAhead: 0);
+        var n = await e.PutAsync(@"\o.bin", RandomNumberGenerator.GetBytes(3000));
+        await e.Engine.PrepareWriteAsync(n.Id, true);
+        var shorter = RandomNumberGenerator.GetBytes(1000);
+        e.Engine.Write(n.Id, 0, shorter); await e.Engine.FlushAsync(n.Id);
+        Assert.Equal(1000, e.Meta.Get(n.Id)!.Size);
+        Assert.Equal(shorter, await e.ReadAllAsync(n.Id, 1000));
+        e.Engine.ClearCaches();
+        Assert.Equal(shorter, await e.ReadAllAsync(n.Id, 1000)); // Telegram'dagi versiya ham 1000 bayt
+    }
+
+    [Fact]
     public async Task UploadedFile_IsReadFromLocalCopy_UntilCachesCleared()
     {
         await using var e = await Env.CreateAsync(readAhead: 0);

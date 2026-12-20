@@ -138,6 +138,16 @@ public sealed class MetadataStore : IDisposable
     }
 
     /// <summary>Yangi versiya o'rnatiladi (fayl yuklangandan keyin).</summary>
+    /// <summary>Telegram'da nusxasi yo'q (sinxronlanmaydigan) faylning mahalliy hajmini yozadi — qayta ishga tushgandan keyin ham ko'rinishi uchun.</summary>
+    public Node SetLocalSize(Guid id, long size)
+    {
+        lock (_gate)
+        {
+            var n = Require(id);
+            return n.Size == size ? n : Update(n with { Size = size, Modified = _now() });
+        }
+    }
+
     public Node SetContent(Guid id, FileVersion version, long size)
     {
         lock (_gate)

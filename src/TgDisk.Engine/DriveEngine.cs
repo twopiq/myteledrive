@@ -219,7 +219,8 @@ public sealed class DriveEngine : IAsyncDisposable
         var (parent, name) = SplitParent(to);
         var renamed = _meta.Rename(n.Id, parent.Id, name);
         // Office kabi dasturlar avval vaqtinchalik nom bilan yozib, keyin haqiqiy nomga o'zgartiradi: endi yuklanishi kerak
-        if (IsExcluded(n.Name) && !IsExcluded(name) && _staging.TryGetValue(n.Id, out var st) && st.Dirty)
+        bool localOnly = _staging.TryGetValue(n.Id, out var st) ? st.Dirty : n.Current is null && File.Exists(StagingPath(n.Id)); // qayta ishga tushgandan keyin ham
+        if (IsExcluded(n.Name) && !IsExcluded(name) && localOnly)
         {
             _outbox.Add(n.Id);
             _ = Task.Run(async () => { try { await Task.Delay(2000).ConfigureAwait(false); await RunOutboxAsync().ConfigureAwait(false); } catch (Exception e) { Log?.Invoke("Yuklash xatosi: " + e.Message); } });
@@ -306,29 +307,15 @@ public sealed class DriveEngine : IAsyncDisposable
         }
 
         var ver = node.Current;
-        if (ver is null || offset >= node.Size) return 0;
+        if (offset >= node.Size) return 0;
         int total = (int)Math.Min(dest.Length, node.Size - offset);
+        if (ver is null) // Telegram'da nusxasi yo'q: sinxronlanmaydigan (chiqarib tashlangan) fayl — mahalliy nusxadan (dastur qayta ishga tushgandan keyin ham)
+            return TryReadLocalCopy(nodeId, node.Size, offset, dest.Span[..total], out int lg) ? lg : 0;
 
         if (_retained.TryGetValue(nodeId, out var rv) && rv == ver.Version) // yuklab bo'lingan fayl mahalliy nusxadan o'qiladi (Telegram'ga bormaymiz)
         {
             _retainedUsed[nodeId] = Interlocked.Increment(ref _useTick);
-            try
-            {
-                using var h = File.OpenHandle(StagingPath(nodeId), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                if (RandomAccess.GetLength(h) == node.Size)
-                {
-                    int got = 0;
-                    while (got < total)
-                    {
-                        int r = RandomAccess.Read(h, dest.Span.Slice(got, total - got), offset + got);
-                        if (r <= 0) break;
-                        got += r;
-                    }
-                    if (got == total) return got;
-                }
-            }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            if (TryReadLocalCopy(nodeId, node.Size, offset, dest.Span[..total], out int got) && got == total) return got;
             _retained.TryRemove(nodeId, out _); // nusxa yaroqsiz — odatdagidek Telegram'dan
         }
 
@@ -351,6 +338,26 @@ public sealed class DriveEngine : IAsyncDisposable
             foreach (var c in ver.Chunks) _cache.RemoveDocument(c.DocumentId);
         }
         return done;
+    }
+
+    /// <summary>Staging fayldan (mahalliy nusxa) pozitsion o'qish. Fayl yo'q/uzunligi mos emas bo'lsa false.</summary>
+    private bool TryReadLocalCopy(Guid nodeId, long expectedSize, long offset, Span<byte> dest, out int got)
+    {
+        got = 0;
+        try
+        {
+            using var h = File.OpenHandle(StagingPath(nodeId), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (RandomAccess.GetLength(h) != expectedSize) return false;
+            while (got < dest.Length)
+            {
+                int r = RandomAccess.Read(h, dest[got..], offset + got);
+                if (r <= 0) break;
+                got += r;
+            }
+            return true;
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
     }
 
     private static long StoredLength(FileVersion ver, Chunk c) => ver.Encrypted ? SegmentCipher.CipherLength(c.Length) : c.Length;
@@ -576,7 +583,13 @@ public sealed class DriveEngine : IAsyncDisposable
     /// <summary>O'zgargan faylni outbox'ga qo'yadi va hammasini yuboradi.</summary>
     public async Task FlushAsync(Guid nodeId, CancellationToken ct = default)
     {
-        if (_staging.TryGetValue(nodeId, out var st) && st.Dirty && !(IsExcluded(_meta.Get(nodeId)?.Name ?? "")))
+        if (_staging.TryGetValue(nodeId, out var ex) && ex.Dirty && IsExcluded(_meta.Get(nodeId)?.Name ?? ""))
+        {
+            // sinxronlanmaydi: faqat mahalliy; hajmini metadata'ga yozamiz (aks holda qayta ishga tushgandan keyin bo'sh ko'rinadi)
+            ex.Gate.Wait(ct);
+            try { ex.Fs.Flush(true); _meta.SetLocalSize(nodeId, ex.Fs.Length); } finally { ex.Gate.Release(); }
+        }
+        else if (_staging.TryGetValue(nodeId, out var st) && st.Dirty)
         {
             st.Gate.Wait(ct);
             try { st.Fs.Flush(true); } finally { st.Gate.Release(); }
@@ -598,6 +611,8 @@ public sealed class DriveEngine : IAsyncDisposable
             {
                 if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(f), "N", out var id)) continue;
                 if (_outbox.Pending.Contains(id)) continue;
+                // sinxronlanmaydigan (chiqarib tashlangan) fayl: mahalliy nusxa uning YAGONA nusxasi — o'chirmaymiz
+                if (_meta.Get(id) is { Current: null } local && IsExcluded(local.Name)) continue;
                 if (_staging.TryGetValue(id, out var st) && st.Dirty && !st.Closed) continue;
                 _retained.TryRemove(id, out _);
                 if (_staging.TryRemove(id, out var gone)) { try { gone.Fs.Dispose(); } catch (IOException) { } }

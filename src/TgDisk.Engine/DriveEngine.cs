@@ -11,7 +11,9 @@ namespace TgDisk.Engine;
 public sealed record EngineOptions(
     long ChunkSize = ChunkPlanner.DefaultChunk,
     int ReadAheadBlocks = 8,
-    int SequentialThreshold = 3);
+    int SequentialThreshold = 3,
+    /// <summary>Fayl boshidan oxirigacha ketma-ket to'liq o'qilgach (masalan, nusxalash tugagach) uning keshdagi bloklarini o'chiradi.</summary>
+    bool EvictCacheAfterFullRead = true);
 
 /// <summary>
 /// Virtual disk dvigateli: metadata + Telegram + kesh. Mount qatlami (WinFsp va h.k.) faqat shu sinfni chaqiradi.
@@ -52,10 +54,16 @@ public sealed class DriveEngine : IAsyncDisposable
     public string ChannelTitlePrefix { get; set; } = "TgDisk";
 
     private readonly ConcurrentDictionary<Guid, Staging> _staging = new();
+    /// <summary>Yuklab bo'lingan fayllarning mahalliy nusxasi (kesh): dastur yopilguncha saqlanadi va o'qishlar shundan beriladi. Qiymat — versiya.</summary>
+    private readonly ConcurrentDictionary<Guid, int> _retained = new();
     private readonly ConcurrentDictionary<(long Doc, long Block), Task<byte[]>> _inflight = new();
     private readonly ConcurrentDictionary<Guid, (long NextOffset, int Streak)> _seq = new();
     private readonly ConcurrentBag<Task> _background = new();
     private readonly SemaphoreSlim _outboxLock = new(1, 1);
+    private readonly CancellationTokenSource _shutdown = new();
+
+    /// <summary>Chiqishda: davom etayotgan yuklashlarni to'xtatadi (fayllar staging va outbox'da qoladi, keyingi ishga tushirishda davom etadi).</summary>
+    public void CancelUploads() { try { _shutdown.Cancel(); } catch (ObjectDisposedException) { } }
 
     private sealed class Staging(FileStream fs)
     {
@@ -64,6 +72,90 @@ public sealed class DriveEngine : IAsyncDisposable
         public volatile bool Closed;   // yuklangandan keyin staging yopiladi; yozuvchi qayta Prepare qilishi kerak
         public readonly SemaphoreSlim Gate = new(1, 1);
     }
+
+    /// <summary>Ixtiyoriy tashxis logi (masalan, har bir chunk yuklash tezligi).</summary>
+    public Action<string>? Log { get; set; }
+
+    /// <summary>Kanalga tashqaridan (forward/qo'lda) qo'yilgan hujjatlarni diskda ko'rsatish uchun papka nomi.</summary>
+    public string ImportFolderName { get; set; } = "Telegram";
+    private int _importScanned; // kanal tarixida ko'rilgan eng katta xabar ID (keyingi skanerlash shundan boshlanadi)
+    private static readonly Guid ImportFolderId = new("7e1e6a00-0000-4000-8000-000000000001");
+
+    private static Guid ImportId(long channelId, int messageId) =>
+        new(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes($"tgdisk-import:{channelId}:{messageId}")));
+
+    private static bool IsOwnCaption(string? caption) =>
+        !string.IsNullOrEmpty(caption) && caption[0] == '{' && caption.Contains("\"app\":\"" + CaptionHeader.AppId + "\"", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Asosiy kanaldagi TgDisk'ga tegishli bo'lmagan hujjatlarni (masalan, telefondan forward qilingan fayllar) "Telegram" papkasida ko'rsatadi.
+    /// Qayta yuklanmaydi — mavjud xabarga havola qilinadi. ID barqaror: qurilmalar o'rtasida va qayta skanerlashda takrorlanmaydi,
+    /// o'chirilgan fayl qayta tiklanmaydi. Qaytadi: qo'shilgan fayllar soni.
+    /// </summary>
+    public async Task<int> ImportForeignAsync(CancellationToken ct = default)
+    {
+        int added = 0;
+        await foreach (var m in _tg.ReadHistoryAsync(_channel, _importScanned, ct).ConfigureAwait(false))
+        {
+            _importScanned = Math.Max(_importScanned, m.Id);
+            if (m.Document is not { } d || d.Size <= 0 || IsOwnCaption(m.Caption)) continue;
+            var id = ImportId(d.Channel.Id, m.Id);
+            if (_meta.ExistsIncludingDeleted(id)) continue;
+            var folder = _meta.EnsureFolderWithId(ImportFolderId, Node.RootId, ImportFolderName);
+            string name = SanitizeName(m.FileName) ?? $"telegram_{m.Id}";
+            var chunk = new Chunk(0, 0, d.Size, d.Channel.Id, m.Id, d.DocumentId, d.AccessHash, d.FileReference, d.DcId);
+            var ver = new FileVersion(1, "", false, null, [chunk]);
+            if (_meta.ImportFile(id, folder.Id, name, d.Size, m.Date, ver) is not null) { added++; _channels[d.Channel.Id] = d.Channel; }
+        }
+        if (added > 0) Log?.Invoke($"Kanaldan {added} ta fayl diskka qo'shildi ('{ImportFolderName}' papkasi).");
+        return added;
+    }
+
+    /// <summary>
+    /// Telegram'da (qo'lda) o'chirib yuborilgan fayllarni diskdan ham olib tashlaydi: fayl bo'laklaridan birortasining xabari kanalda
+    /// qolmagan bo'lsa, fayl o'chirilgan deb belgilanadi (qolgan bo'laklari ham tozalanadi). Xato bo'lsa hech narsa o'chirilmaydi.
+    /// Qaytadi: diskdan olib tashlangan fayllar soni.
+    /// </summary>
+    public async Task<int> RemoveVanishedAsync(CancellationToken ct = default)
+    {
+        var files = _meta.LiveFilesWithContent()
+            .Where(n => !_staging.ContainsKey(n.Id) && !_outbox.Pending.Contains(n.Id)).ToList(); // yuklanayotganlarga tegmaymiz
+        if (files.Count == 0) return 0;
+
+        var existing = new Dictionary<long, HashSet<int>>();
+        foreach (var g in files.SelectMany(n => n.Current!.Chunks).GroupBy(c => c.ChannelId))
+        {
+            var ch = await ResolveChannelAsync(g.Key).ConfigureAwait(false);
+            var ids = g.Select(c => c.MessageId).Distinct().ToList();
+            existing[g.Key] = [.. await _tg.GetExistingMessageIdsAsync(ch, ids, ct).ConfigureAwait(false)];
+        }
+
+        var gone = files.Where(n => n.Current!.Chunks.Any(c => !existing[c.ChannelId].Contains(c.MessageId))).ToList();
+        // himoya: hamma narsa "yo'q" ko'rinsa — bu kanal/ruxsat muammosi bo'lishi mumkin, hech narsani o'chirmaymiz
+        if (gone.Count == files.Count && files.Count >= 5) { Log?.Invoke("Telegram'da barcha fayl xabarlari yo'q ko'rindi — ehtimol kanal/ruxsat muammosi, diskdan o'chirilmadi."); return 0; }
+
+        int removed = 0;
+        foreach (var n in gone)
+        {
+            var cur = _meta.Get(n.Id);
+            if (cur is null || cur.Current?.Version != n.Current!.Version || _staging.ContainsKey(n.Id) || _outbox.Pending.Contains(n.Id)) continue; // oraliqda o'zgargan
+            _meta.Delete(n.Id); // Current saqlanadi: PurgeDeletedAsync qolgan bo'laklarni kanaldan o'chiradi
+            removed++;
+        }
+        if (removed > 0) Log?.Invoke($"Telegram'dan o'chirilgan {removed} ta fayl diskdan ham olib tashlandi.");
+        return removed;
+    }
+
+    private static string? SanitizeName(string? n)
+    {
+        if (string.IsNullOrWhiteSpace(n)) return null;
+        foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '_');
+        return n.Trim().TrimEnd('.');
+    }
+
+    /// <summary>Sinxronlanmaydigan fayllar (vaqtinchalik fayllar). null — hammasi sinxronlanadi.</summary>
+    public ExcludeMatcher? Exclude { get; set; }
+    public bool IsExcluded(string fileName) => Exclude?.IsExcluded(fileName) == true;
 
     public DriveEngine(MetadataStore meta, ITelegramGateway tg, ChannelRef channel, BlockCache cache,
         string stagingDir, string outboxPath, EngineOptions? options = null, FloodPolicy? policy = null)
@@ -121,7 +213,14 @@ public sealed class DriveEngine : IAsyncDisposable
     {
         var n = _meta.Resolve(from) ?? throw new FileNotFoundException(from);
         var (parent, name) = SplitParent(to);
-        return _meta.Rename(n.Id, parent.Id, name);
+        var renamed = _meta.Rename(n.Id, parent.Id, name);
+        // Office kabi dasturlar avval vaqtinchalik nom bilan yozib, keyin haqiqiy nomga o'zgartiradi: endi yuklanishi kerak
+        if (IsExcluded(n.Name) && !IsExcluded(name) && _staging.TryGetValue(n.Id, out var st) && st.Dirty)
+        {
+            _outbox.Add(n.Id);
+            _ = Task.Run(async () => { try { await Task.Delay(2000).ConfigureAwait(false); await RunOutboxAsync().ConfigureAwait(false); } catch (Exception e) { Log?.Invoke("Yuklash xatosi: " + e.Message); } });
+        }
+        return renamed;
     }
 
     public void Delete(string path)
@@ -130,7 +229,25 @@ public sealed class DriveEngine : IAsyncDisposable
         DropStaging(n.Id);
         _outbox.Remove(n.Id);
         _meta.Delete(n.Id);
+        SchedulePurge();
     }
+
+    private int _purgeRunning;
+
+    /// <summary>O'chirilgan fayllarning Telegram xabarlarini fonda (qisqa kechikish bilan) o'chiradi. Xato bo'lsa — keyingi davriy sinxronlashda qayta uriniladi.</summary>
+    private void SchedulePurge()
+    {
+        if (Interlocked.CompareExchange(ref _purgeRunning, 1, 0) != 0) return;
+        _ = Task.Run(async () =>
+        {
+            try { await Task.Delay(TimeSpan.FromSeconds(PurgeDelaySeconds)).ConfigureAwait(false); await PurgeDeletedAsync().ConfigureAwait(false); }
+            catch (Exception e) { Log?.Invoke("Telegram'dan o'chirish xatosi (keyin qayta uriniladi): " + e.Message); }
+            finally { Interlocked.Exchange(ref _purgeRunning, 0); }
+        });
+    }
+
+    /// <summary>O'chirishdan Telegram'dan tozalashgacha kutish (ketma-ket ko'p faylni bitta partiyaga yig'ish uchun). Testlarda 0.</summary>
+    public double PurgeDelaySeconds { get; set; } = 2;
 
     public void SetAttributes(string path, FileAttributes attrs, DateTimeOffset? modified = null)
     {
@@ -157,24 +274,58 @@ public sealed class DriveEngine : IAsyncDisposable
 
         if (_staging.TryGetValue(nodeId, out var st)) // yozilayotgan/yuklanmagan fayl — staging'dan
         {
-            await st.Gate.WaitAsync(ct).ConfigureAwait(false);
-            try
+            // MUHIM: yuklash (RunOutboxAsync) Gate'ni butun yuklash davomida ushlab turadi. Shuning uchun o'qish Gate'ni KUTMAYDI —
+            // aks holda yuklanayotgan faylni (masalan, .exe) ochish daqiqalarga qotib, Windows "fayl tizimi tanilmadi" xatosini beradi.
+            // O'rniga pozitsion o'qish (RandomAccess): oqim pozitsiyasiga tegmaydi, yozuvchi/xeshlovchi bilan to'qnashmaydi.
+            if (!st.Closed)
             {
-                if (!st.Closed)
+                bool locked = st.Gate.Wait(0); // bo'sh bo'lsa: yozilgan, lekin bufferdagi baytlar ko'rinishi uchun flush
+                try
                 {
-                    if (offset >= st.Fs.Length) return 0;
-                    int n = (int)Math.Min(dest.Length, st.Fs.Length - offset);
-                    st.Fs.Seek(offset, SeekOrigin.Begin);
-                    return await st.Fs.ReadAtLeastAsync(dest[..n], n, false, ct).ConfigureAwait(false);
+                    if (locked) st.Fs.Flush();
+                    long len = st.Fs.Length;
+                    if (offset >= len) return 0;
+                    int n = (int)Math.Min(dest.Length, len - offset);
+                    int got = 0;
+                    while (got < n)
+                    {
+                        int r = RandomAccess.Read(st.Fs.SafeFileHandle, dest.Span.Slice(got, n - got), offset + got);
+                        if (r <= 0) break;
+                        got += r;
+                    }
+                    return got;
                 }
+                catch (ObjectDisposedException) { /* staging yuklanib yopildi — pastda yangi versiyadan o'qiladi */ }
+                finally { if (locked) st.Gate.Release(); }
             }
-            finally { st.Gate.Release(); }
             node = _meta.Get(nodeId) ?? throw new FileNotFoundException(); // staging yuklanib yopilgan — yangi versiya
         }
 
         var ver = node.Current;
         if (ver is null || offset >= node.Size) return 0;
         int total = (int)Math.Min(dest.Length, node.Size - offset);
+
+        if (_retained.TryGetValue(nodeId, out var rv) && rv == ver.Version) // yuklab bo'lingan fayl mahalliy nusxadan o'qiladi (Telegram'ga bormaymiz)
+        {
+            try
+            {
+                using var h = File.OpenHandle(StagingPath(nodeId), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                if (RandomAccess.GetLength(h) == node.Size)
+                {
+                    int got = 0;
+                    while (got < total)
+                    {
+                        int r = RandomAccess.Read(h, dest.Span.Slice(got, total - got), offset + got);
+                        if (r <= 0) break;
+                        got += r;
+                    }
+                    if (got == total) return got;
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            _retained.TryRemove(nodeId, out _); // nusxa yaroqsiz — odatdagidek Telegram'dan
+        }
 
         int done = 0;
         foreach (var chunk in ver.Chunks.OrderBy(c => c.Offset))
@@ -188,6 +339,12 @@ public sealed class DriveEngine : IAsyncDisposable
             done += len;
         }
         TrackSequential(nodeId, ver, offset, done);
+        if (_opt.EvictCacheAfterFullRead && done > 0 && offset + done >= node.Size
+            && _seq.TryGetValue(nodeId, out var q) && q.Streak >= _opt.SequentialThreshold)
+        {
+            _seq.TryRemove(nodeId, out _);
+            foreach (var c in ver.Chunks) _cache.RemoveDocument(c.DocumentId);
+        }
         return done;
     }
 
@@ -248,8 +405,21 @@ public sealed class DriveEngine : IAsyncDisposable
             var ch = await ResolveChannelAsync(chunk.ChannelId).ConfigureAwait(false);
             var loc = new DocLocation(chunk.DocumentId, chunk.AccessHash, chunk.FileReference, chunk.DcId, stored, ch, chunk.MessageId);
             var buf = new byte[blockLen];
-            int got = await _tg.ReadBlockAsync(loc, blockStart, buf, CancellationToken.None).ConfigureAwait(false);
-            if (got != blockLen) throw new IOException($"Blok to'liq o'qilmadi ({got}/{blockLen}).");
+            // Windows .exe ni ochganda sahifa o'qishlari xatoni kechirmaydi ("fayl tizimi tanilmadi"): vaqtinchalik xatolarda qayta uramiz
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    int got = await _tg.ReadBlockAsync(loc, blockStart, buf, CancellationToken.None).ConfigureAwait(false);
+                    if (got != blockLen) throw new IOException($"Blok to'liq o'qilmadi ({got}/{blockLen}).");
+                    break;
+                }
+                catch (Exception e) when (attempt < 3 && e is not OperationCanceledException)
+                {
+                    Log?.Invoke($"Blok o'qish xatosi (urinish {attempt}/3, hujjat {key.Doc}, blok {key.Block}): {e.GetType().Name}: {e.Message}");
+                    await Task.Delay(attempt * 700).ConfigureAwait(false);
+                }
+            }
             _cache.Put(key.Doc, key.Block, buf);
             return buf;
         }
@@ -259,12 +429,12 @@ public sealed class DriveEngine : IAsyncDisposable
     /// <summary>Ketma-ket o'qish aniqlansa, keyingi bloklar fon rejimida oldindan yuklanadi.</summary>
     private void TrackSequential(Guid id, FileVersion ver, long offset, int read)
     {
-        if (read <= 0 || _opt.ReadAheadBlocks <= 0) return;
+        if (read <= 0) return;
         var prev = _seq.GetValueOrDefault(id);
         int streak = prev.NextOffset == offset ? prev.Streak + 1 : 1;
         long next = offset + read;
         _seq[id] = (next, streak);
-        if (streak < _opt.SequentialThreshold) return;
+        if (_opt.ReadAheadBlocks <= 0 || streak < _opt.SequentialThreshold) return;
 
         foreach (var chunk in ver.Chunks)
         {
@@ -340,18 +510,31 @@ public sealed class DriveEngine : IAsyncDisposable
 
     private Staging OpenStagingFile(Guid id, bool create)
     {
-        return _staging.GetOrAdd(id, _ =>
+        return _staging.GetOrAdd(id, _k =>
         {
+            // yozish boshlanadi: kesh sifatida saqlangan eski nusxa endi yaroqsiz — uni bo'shatib boshlaymiz (aks holda eski baytlar dum bo'lib qoladi)
+            bool wasRetained = _retained.TryRemove(id, out int _ver);
             var path = StagingPath(id);
-            var fs = new FileStream(path, create ? FileMode.OpenOrCreate : FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+            var mode = !create ? FileMode.Open : wasRetained ? FileMode.Create : FileMode.OpenOrCreate;
+            var fs = new FileStream(path, mode, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
             return new Staging(fs);
         });
     }
 
     private string StagingPath(Guid id) => Path.Combine(_stagingDir, id.ToString("N") + ".tmp");
 
+    /// <summary>Yuklab bo'lingach staging faylni O'CHIRMAYDI: u kesh sifatida dastur yopilguncha qoladi (shifrlanmagan fayllar uchun).</summary>
+    private void RetainOrDropStaging(Guid id)
+    {
+        var cur = _meta.Get(id)?.Current;
+        if (cur is null || cur.Encrypted || cur.Chunks.Count == 0) { DropStaging(id); return; } // shifrlangan faylning ochiq nusxasi diskda qolmaydi
+        if (_staging.TryRemove(id, out var st)) st.Fs.Dispose();
+        _retained[id] = cur.Version;
+    }
+
     private void DropStaging(Guid id)
     {
+        _retained.TryRemove(id, out _);
         if (_staging.TryRemove(id, out var st)) st.Fs.Dispose();
         try { File.Delete(StagingPath(id)); } catch (IOException) { }
     }
@@ -359,7 +542,7 @@ public sealed class DriveEngine : IAsyncDisposable
     /// <summary>O'zgargan faylni outbox'ga qo'yadi va hammasini yuboradi.</summary>
     public async Task FlushAsync(Guid nodeId, CancellationToken ct = default)
     {
-        if (_staging.TryGetValue(nodeId, out var st) && st.Dirty)
+        if (_staging.TryGetValue(nodeId, out var st) && st.Dirty && !(IsExcluded(_meta.Get(nodeId)?.Name ?? "")))
         {
             st.Gate.Wait(ct);
             try { st.Fs.Flush(true); } finally { st.Gate.Release(); }
@@ -368,11 +551,39 @@ public sealed class DriveEngine : IAsyncDisposable
         await RunOutboxAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Yopilishda: o'qish keshi to'liq tozalanadi; yuklanib bo'lgan/kutilmayotgan staging fayllari o'chadi.
+    /// Hali yuklanmagan (outbox'dagi) fayllar SAQLANADI — keyingi ishga tushirishda yuklanadi.
+    /// </summary>
+    public void ClearCaches()
+    {
+        _cache.Clear();
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(_stagingDir, "*.tmp"))
+            {
+                if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(f), "N", out var id)) continue;
+                if (_outbox.Pending.Contains(id)) continue;
+                if (_staging.TryGetValue(id, out var st) && st.Dirty && !st.Closed) continue;
+                _retained.TryRemove(id, out _);
+                if (_staging.TryRemove(id, out var gone)) { try { gone.Fs.Dispose(); } catch (IOException) { } }
+                try { File.Delete(f); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+        }
+        catch (IOException) { }
+    }
+
     public int PendingUploads => _outbox.Pending.Count;
+
+    /// <summary>Joriy yuklash: foiz, tezlik, qolgan vaqt (yuklash bo'lmasa null).</summary>
+    public UploadProgressInfo? UploadProgress => _progress.Snapshot();
+    private readonly UploadProgressTracker _progress = new();
 
     /// <summary>Outbox'dagi barcha fayllarni yuklaydi (dastur qayta ishga tushganda ham chaqiriladi).</summary>
     public async Task RunOutboxAsync(CancellationToken ct = default)
     {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _shutdown.Token);
+        ct = linked.Token;
         await _outboxLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -381,17 +592,20 @@ public sealed class DriveEngine : IAsyncDisposable
                 ct.ThrowIfCancellationRequested();
                 var node = _meta.Get(id);
                 if (node is null || !File.Exists(StagingPath(id))) { DropStaging(id); _outbox.Remove(id); continue; }
+                if (IsExcluded(node.Name)) { _outbox.Remove(id); continue; } // sinxronlanmaydigan fayl: faqat mahalliy (staging) da qoladi
                 var st = OpenStagingFile(id, create: false);
                 await st.Gate.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
+                    var others = _outbox.Pending.Where(x => x != id).Select(x => _meta.Get(x)).Where(n => n is not null).ToList();
+                    _progress.Begin(node.Name, st.Fs.Length, others.Count, others.Sum(n => n!.Size));
                     await UploadAsync(node, st, ct).ConfigureAwait(false);
                     // yopish gate ichida: yuklash va yopish orasida yozuv sirg'alib o'tib yo'qolmaydi
                     st.Dirty = false; st.Closed = true;
                     _outbox.Remove(id);
-                    DropStaging(id);
+                    RetainOrDropStaging(id);
                 }
-                finally { st.Gate.Release(); }
+                finally { st.Gate.Release(); _progress.End(); }
             }
         }
         finally { _outboxLock.Release(); }
@@ -411,7 +625,15 @@ public sealed class DriveEngine : IAsyncDisposable
 
         string path = StagingPath(node.Id);
         st.Fs.Seek(0, SeekOrigin.Begin);
-        string sha = Convert.ToHexString(await SHA256.HashDataAsync(st.Fs, ct).ConfigureAwait(false)).ToLowerInvariant();
+        string sha;
+        using (var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+        {
+            var hbuf = new byte[1 << 20]; long hashed = 0; int hr;
+            while ((hr = await st.Fs.ReadAsync(hbuf, ct).ConfigureAwait(false)) > 0)
+            { hasher.AppendData(hbuf, 0, hr); hashed += hr; _progress.ReportHashed(hashed); }
+            sha = Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
+        }
+        _progress.StartUploading();
 
         int version = (old?.Version ?? 0) + 1;
         var crypto = Crypto;
@@ -427,6 +649,7 @@ public sealed class DriveEngine : IAsyncDisposable
         var plan = enc ? ChunkPlanner.PlanRaw(size, plainChunk) : ChunkPlanner.Plan(size, _opt.ChunkSize);
         var target = await ChannelForUploadAsync(node, ct).ConfigureAwait(false);
         var chunks = new List<Chunk>();
+        long uploadedBefore = 0;
         try
         {
             foreach (var span in plan)
@@ -436,10 +659,11 @@ public sealed class DriveEngine : IAsyncDisposable
                     span.Offset, span.Length, size, enc ? "" : sha, enc ? 1 : 0, enc ? null : node.Name);
                 string fileName = enc ? $"{Guid.NewGuid():N}.bin"
                     : plan.Count == 1 ? node.Name : $"{node.Name}.part{span.Index + 1:000}";
+                var sw = System.Diagnostics.Stopwatch.StartNew();
                 var up = await _policy.ExecuteAsync(async () =>
                 {
                     Stream sub = new SubStream(path, span.Offset, span.Length);
-                    long uploadLen = span.Length;
+                    long uploadLen = span.Length, baseDone = uploadedBefore;
                     if (enc)
                     {
                         sub = new EncryptingReadStream(sub, span.Length, fileKey!, prefix!, node.Id.ToByteArray(), version,
@@ -447,9 +671,12 @@ public sealed class DriveEngine : IAsyncDisposable
                         uploadLen = SegmentCipher.CipherLength(span.Length);
                     }
                     await using (sub.ConfigureAwait(false))
-                        return await _tg.UploadStreamAsync(target, sub, uploadLen, fileName, header.ToCaption(), null, ct).ConfigureAwait(false);
+                        return await _tg.UploadStreamAsync(target, sub, uploadLen, fileName, header.ToCaption(),
+                            new Progress<long>(t => _progress.ReportUploaded(baseDone + (uploadLen <= 0 ? 0 : (long)((double)Math.Min(t, uploadLen) / uploadLen * span.Length)))), ct).ConfigureAwait(false);
                 }, ct).ConfigureAwait(false);
                 var l = up.Location;
+                Log?.Invoke($"Yuklash: bo'lak {span.Index + 1}/{plan.Count}, {span.Length / 1048576.0:F0} MiB, {sw.Elapsed.TotalSeconds:F1} s, {span.Length / 1048576.0 / Math.Max(sw.Elapsed.TotalSeconds, 0.001):F2} MiB/s");
+                uploadedBefore += span.Length; _progress.ReportUploaded(uploadedBefore);
                 chunks.Add(new Chunk(span.Index, span.Offset, span.Length, up.Channel.Id, up.MessageId, l.DocumentId, l.AccessHash, l.FileReference, l.DcId));
                 _channels[up.Channel.Id] = up.Channel;
             }
@@ -461,7 +688,14 @@ public sealed class DriveEngine : IAsyncDisposable
             throw;
         }
         finally { if (fileKey is not null) CryptographicOperations.ZeroMemory(fileKey); }
-        _meta.SetContent(node.Id, new FileVersion(version, enc ? "" : sha, enc, null, chunks, prefix), size);
+        try { _meta.SetContent(node.Id, new FileVersion(version, enc ? "" : sha, enc, null, chunks, prefix), size); }
+        catch (FileNotFoundException)
+        {
+            // yuklash paytida fayl o'chirilgan (shu qurilmada yoki boshqa qurilma tombstone'i bilan) — yuklangan bo'laklar yetim qolmasin
+            Log?.Invoke("Yuklash tugadi, lekin fayl o'chirilgan: yuklangan bo'laklar Telegram'dan olib tashlanmoqda.");
+            await TryDeleteAsync(target, chunks.Select(c => c.MessageId).ToList()).ConfigureAwait(false);
+            return;
+        }
         await DeleteVersionMessagesAsync(old, ct).ConfigureAwait(false);
     }
 

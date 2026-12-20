@@ -10,6 +10,8 @@ public sealed record TelegramCredentials(int ApiId, string ApiHash);
 public sealed class WTelegramGateway : ITelegramGateway
 {
     private const int Block = 1024 * 1024;
+    /// <summary>upload.getFile limiti: 4096 ga karrali va 1 MiB ni bo'ladigan bo'lishi shart.</summary>
+    internal const int RequestLimit = Block;
 
     private readonly Client _client;
     private readonly FloodPolicy _policy;
@@ -17,7 +19,7 @@ public sealed class WTelegramGateway : ITelegramGateway
     private User? _me;
     private string? _phone;
 
-    public WTelegramGateway(TelegramCredentials creds, Stream sessionStore, FloodPolicy? policy = null, int parallelTransfers = 4)
+    public WTelegramGateway(TelegramCredentials creds, Stream sessionStore, FloodPolicy? policy = null, int parallelTransfers = 8)
     {
         _policy = policy ?? new FloodPolicy();
         _client = new Client(what => what switch
@@ -25,10 +27,14 @@ public sealed class WTelegramGateway : ITelegramGateway
             "api_id" => creds.ApiId.ToString(),
             "api_hash" => creds.ApiHash,
             "phone_number" => _phone,
+            // MUHIM: sessiya tiklanganda WTelegramClient joriy foydalanuvchini "user_id" yoki telefon bilan solishtiradi, mos kelmasa
+            // sessiyani LOGOUT qiladi. QR bilan kirganda telefon yo'q ("qr" belgisi) — natijada har safar qayta ishga tushganda
+            // sessiya serverda o'chirilar edi. "-1" = "har qanday foydalanuvchi qabul" (sessiya baribir shu akkauntga tegishli).
+            "user_id" => "-1",
             "password" => OnPasswordRequested(),
             _ => null,
         }, sessionStore)
-        { ParallelTransfers = Math.Clamp(parallelTransfers, 1, 4) }; // R1: parallel ulanishlar ≤4
+        { ParallelTransfers = Math.Clamp(parallelTransfers, 1, 10) }; // Telegram tavsiyasi: ~10 parallel 512 KiB qism kanalni to'ldiradi; >10 FLOOD xavfi
     }
 
     public bool IsPremium => _me?.flags.HasFlag(User.Flags.premium) == true;
@@ -131,22 +137,28 @@ public sealed class WTelegramGateway : ITelegramGateway
             catch (RpcException e) { throw Map(e); }
         }, ct).ConfigureAwait(false);
 
+    /// <summary>
+    /// DIQQAT: bu yerda qayta urinish YO'Q. WTelegramClient yuklashdan keyin (xato bo'lsa ham) oqimni yopadi, shuning uchun
+    /// bir xil <paramref name="data"/> bilan qayta urinish "Cannot access a closed Stream" beradi. Vaqtinchalik xato va FLOOD_WAIT
+    /// domen xatolari sifatida chiqariladi; qayta urinishni chaqiruvchi har safar YANGI oqim yaratib bajaradi (DriveEngine, IndexSync).
+    /// </summary>
     public async Task<UploadedDoc> UploadStreamAsync(ChannelRef ch, Stream data, long? length, string fileName,
-        string caption, IProgress<long>? progress, CancellationToken ct) =>
-        await _policy.ExecuteAsync(async () =>
+        string caption, IProgress<long>? progress, CancellationToken ct)
+    {
+        try
         {
-            try
-            {
-                var file = await _client.UploadFileAsync(data, fileName,
-                    (transmitted, total) => { progress?.Report(transmitted); ct.ThrowIfCancellationRequested(); })
-                    .ConfigureAwait(false);
-                var msg = await _client.SendMediaAsync(Peer(ch), caption, file, "application/octet-stream").ConfigureAwait(false);
-                var doc = (msg.media as MessageMediaDocument)?.document as Document
-                    ?? throw new InvalidOperationException("Xabarda hujjat topilmadi.");
-                return new UploadedDoc(ch, msg.id, ToLoc(doc, ch, msg.id), doc.size);
-            }
-            catch (RpcException e) { throw Map(e); }
-        }, ct).ConfigureAwait(false);
+            var file = await _client.UploadFileAsync(data, fileName,
+                (transmitted, total) => { progress?.Report(transmitted); ct.ThrowIfCancellationRequested(); })
+                .ConfigureAwait(false);
+            var msg = await _client.SendMediaAsync(Peer(ch), caption, file, "application/octet-stream").ConfigureAwait(false);
+            var doc = (msg.media as MessageMediaDocument)?.document as Document
+                ?? throw new InvalidOperationException("Xabarda hujjat topilmadi.");
+            return new UploadedDoc(ch, msg.id, ToLoc(doc, ch, msg.id), doc.size);
+        }
+        catch (RpcException e) { throw Map(e); }
+        catch (Exception e) when (e is IOException or TimeoutException or System.Net.Sockets.SocketException or WTelegram.WTException)
+        { throw new TelegramTransientException(e.Message, e); }
+    }
 
     public async Task<int> ReadBlockAsync(DocLocation loc, long offset, Memory<byte> dest, CancellationToken ct)
     {
@@ -159,7 +171,9 @@ public sealed class WTelegramGateway : ITelegramGateway
                 {
                     var input = new InputDocumentFileLocation
                     { id = loc.DocumentId, access_hash = loc.AccessHash, file_reference = loc.FileReference, thumb_size = "" };
-                    var res = await _client.Upload_GetFile(input, offset, dest.Length).ConfigureAwait(false);
+                    // MUHIM: Telegram limit 4096 ga karrali bo'lishini talab qiladi (aks holda LIMIT_INVALID). Oxirgi (to'liq bo'lmagan) blok va kichik
+                    // fayllar (masalan indeks, 2.6 KB) uchun ham har doim to'liq 1 MiB so'raymiz; server fayl oxirigacha qaytaradi.
+                    var res = await _client.Upload_GetFile(input, offset, RequestLimit).ConfigureAwait(false);
                     if (res is not Upload_File f) throw new NotSupportedException("CDN javoblari qo'llab-quvvatlanmaydi.");
                     f.bytes.AsSpan(0, Math.Min(f.bytes.Length, dest.Length)).CopyTo(dest.Span);
                     return Math.Min(f.bytes.Length, dest.Length);
@@ -215,6 +229,39 @@ public sealed class WTelegramGateway : ITelegramGateway
             catch (RpcException e) { throw Map(e); }
         }, ct);
 
+    public async Task<IReadOnlySet<int>> GetExistingMessageIdsAsync(ChannelRef ch, IReadOnlyList<int> ids, CancellationToken ct)
+    {
+        var found = new HashSet<int>();
+        for (int i = 0; i < ids.Count; i += 100) // Telegram: bir so'rovda ko'pi bilan 100 ta
+        {
+            var chunkIds = ids.Skip(i).Take(100).ToList();
+            // id <= 0 haqiqiy xabar bo'la olmaydi (so'rovni butunlay buzadi): tekshirib bo'lmaydi — "mavjud" deb hisoblaymiz (xavfsiz tomon)
+            foreach (var bad in chunkIds.Where(x => x <= 0)) found.Add(bad);
+            chunkIds = chunkIds.Where(x => x > 0).ToList();
+            if (chunkIds.Count == 0) continue;
+            try { await QueryExistingAsync(ch, chunkIds, found, ct).ConfigureAwait(false); }
+            catch (RpcException e) when (e.Message == "MESSAGE_ID_INVALID")
+            {
+                // paketdagi bitta ID rad etildi: bittalab tekshiramiz; rad etilgan ID kanalda mavjud emas deb hisoblanadi
+                foreach (var id in chunkIds)
+                    try { await QueryExistingAsync(ch, [id], found, ct).ConfigureAwait(false); }
+                    catch (RpcException e2) when (e2.Message == "MESSAGE_ID_INVALID") { /* yo'q */ }
+            }
+        }
+        return found;
+    }
+
+    private async Task QueryExistingAsync(ChannelRef ch, List<int> ids, HashSet<int> found, CancellationToken ct)
+    {
+        var batch = ids.Select(id => (InputMessage)new InputMessageID { id = id }).ToArray();
+        var res = await _policy.ExecuteAsync(async () =>
+        {
+            try { return await _client.Channels_GetMessages(InChannel(ch), batch).ConfigureAwait(false); }
+            catch (RpcException e) when (e.Message != "MESSAGE_ID_INVALID") { throw Map(e, nameof(GetExistingMessageIdsAsync)); }
+        }, ct).ConfigureAwait(false);
+        foreach (var m in res.Messages.OfType<Message>()) found.Add(m.id); // MessageEmpty = o'chirilgan
+    }
+
     public Task PinAsync(ChannelRef ch, int messageId, CancellationToken ct) =>
         _policy.ExecuteAsync(async () =>
         {
@@ -230,10 +277,10 @@ public sealed class WTelegramGateway : ITelegramGateway
         new(d.id, d.access_hash, d.file_reference, d.dc_id, d.size, ch, msgId);
 
     /// <summary>RPC xatolarini domen xatolariga aylantiradi (FLOOD_WAIT va vaqtinchalik xatolar siyosat tomonidan qayta ishlanadi).</summary>
-    internal static Exception Map(RpcException e)
+    internal static Exception Map(RpcException e, [System.Runtime.CompilerServices.CallerMemberName] string? op = null)
     {
         if (e.Message.StartsWith("FLOOD_WAIT") || e.Message.StartsWith("FLOOD_PREMIUM_WAIT") || e.Message.StartsWith("SLOWMODE_WAIT"))
-            return new TelegramFloodException(Math.Max(e.X, 1));
+            return new TelegramFloodException(Math.Max(e.X, 1), op);
         if (e.Code >= 500 || e.Message is "TIMEOUT" or "RPC_CALL_FAIL" or "RPC_MCGET_FAIL")
             return new TelegramTransientException(e.Message, e);
         return e;

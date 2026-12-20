@@ -13,6 +13,7 @@ public class IndexSyncTests : IAsyncDisposable
     private readonly FakeTelegramGateway _tg = new();
     private ChannelRef _ch = null!;
     private readonly List<IDisposable> _d = [];
+    private Guid _lastId;
 
     private async Task InitAsync()
     {
@@ -22,7 +23,7 @@ public class IndexSyncTests : IAsyncDisposable
 
     private (MetadataStore Meta, DriveEngine Eng, IndexSync Sync, BlockCache Cache) Device(string name, IIndexProtector? prot = null)
     {
-        var id = Guid.NewGuid();
+        var id = _lastId = Guid.NewGuid();
         var meta = new MetadataStore(Path.Combine(_dir, name, "index"), id, protector: prot);
         var cache = new BlockCache(Path.Combine(_dir, name, "cache"), 64 * Env.MiB);
         var eng = new DriveEngine(meta, _tg, _ch, cache, Path.Combine(_dir, name, "st"), Path.Combine(_dir, name, "ob.txt"),
@@ -35,6 +36,75 @@ public class IndexSyncTests : IAsyncDisposable
     {
         var n = e.CreateFile(path);
         await e.PrepareWriteAsync(n.Id, true); e.Write(n.Id, 0, data); await e.FlushAsync(n.Id);
+    }
+
+    private async Task<int> IndexMessagesAsync()
+    {
+        int c = 0;
+        await foreach (var m in _tg.ReadHistoryAsync(_ch, 0, default)) if (m.FileName == "tgdisk-index.bin") c++;
+        return c;
+    }
+
+    [Fact]
+    public async Task Push_is_skipped_when_index_unchanged_and_old_copy_removed_on_change()
+    {
+        await InitAsync();
+        var a = Device("a");
+        await PutAsync(a.Eng, @"\x.bin", RandomNumberGenerator.GetBytes(1000));
+        await a.Sync.PushAsync();
+        Assert.Equal(1, await IndexMessagesAsync());
+        await a.Sync.PushAsync(); await a.Sync.PushAsync(); // o'zgarish yo'q
+        Assert.Equal(1, await IndexMessagesAsync());
+        await PutAsync(a.Eng, @"\y.bin", RandomNumberGenerator.GetBytes(1000));
+        await a.Sync.PushAsync(); // o'zgardi: yangisi qo'yiladi, eskisi o'chadi
+        Assert.Equal(1, await IndexMessagesAsync());
+    }
+
+    [Fact]
+    public async Task Restarted_device_cleans_all_its_old_index_copies()
+    {
+        await InitAsync();
+        var a = Device("a");
+        await PutAsync(a.Eng, @"\x.bin", RandomSource());
+        await a.Sync.PushAsync();
+        // eski versiya qoldirgan qo'shimcha nusxalarni taqlid qilamiz: bir xil qurilma id bilan yangi IndexSync (qayta ishga tushirish)
+        var again = new IndexSync(a.Meta, _tg, _ch, _lastId, new FloodPolicy((_, _) => Task.CompletedTask));
+        await again.PullAsync(); await again.PushAsync(); await again.PushAsync();
+        await PutAsync(a.Eng, @"\y.bin", RandomSource());
+        await again.PullAsync(); await again.PushAsync();
+        Assert.Equal(1, await IndexMessagesAsync());
+    }
+
+    [Fact]
+    public async Task Push_is_not_skipped_when_key_bundle_changes()
+    {
+        await InitAsync();
+        var a = Device("a");
+        await PutAsync(a.Eng, @"\x.bin", RandomSource());
+        await a.Sync.PushAsync();
+        var fetched0 = await a.Sync.FetchKeyBundleAsync();
+        Assert.Null(fetched0);
+        a.Sync.Bundle = KeyBundle.Wrap("parol", RandomNumberGenerator.GetBytes(32), new Argon2Params(1024, 1, 1));
+        await a.Sync.PushAsync(); // indeks mazmuni bir xil, lekin kalit bundle'i yangi
+        var b = Device("b");
+        Assert.NotNull(await b.Sync.FetchKeyBundleAsync());
+    }
+
+    private static byte[] RandomSource() => RandomNumberGenerator.GetBytes(1000);
+
+    [Fact]
+    public async Task SkipNode_keeps_excluded_files_out_of_index()
+    {
+        await InitAsync();
+        var a = Device("a"); var b = Device("b");
+        a.Eng.Exclude = new ExcludeMatcher(["*.tmp"]);
+        a.Sync.SkipNode = n => n.Kind == NodeKind.File && n.Current is null && a.Eng.IsExcluded(n.Name);
+        await PutAsync(a.Eng, @"\real.bin", RandomNumberGenerator.GetBytes(1000));
+        await PutAsync(a.Eng, @"\scratch.tmp", RandomNumberGenerator.GetBytes(1000));
+        await a.Sync.PushAsync();
+        await b.Sync.PullAsync();
+        Assert.NotNull(b.Meta.Resolve(@"\real.bin"));
+        Assert.Null(b.Meta.Resolve(@"\scratch.tmp"));
     }
 
     [Fact]

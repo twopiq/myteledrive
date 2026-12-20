@@ -241,7 +241,7 @@ public sealed class FileManagerViewModel : ObservableObject
     {
         string[] u = ["B", "KB", "MB", "GB", "TB"]; double v = bytes; int i = 0;
         while (v >= 1024 && i < u.Length - 1) { v /= 1024; i++; }
-        return i == 0 ? $"{bytes} B" : $"{v:0.#} {u[i]}";
+        return i == 0 ? $"{bytes} B" : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{v:0.#} {u[i]}");
     }
 
     private static string Describe(Exception e) => e switch

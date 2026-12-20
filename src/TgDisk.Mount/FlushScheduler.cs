@@ -19,6 +19,7 @@ public sealed class FlushScheduler(TimeSpan delay, Func<Guid, Task> flush, Actio
             catch (OperationCanceledException) { return; }
             if (!_timers.TryRemove(new KeyValuePair<Guid, CancellationTokenSource>(id, cts))) return;
             try { await flush(id).ConfigureAwait(false); }
+            catch (OperationCanceledException) { } // chiqish: fayl outbox'da qoladi
             catch (Exception e) { onError?.Invoke(id, e); }
         });
     }
@@ -31,6 +32,7 @@ public sealed class FlushScheduler(TimeSpan delay, Func<Guid, Task> flush, Actio
             if (!_timers.TryRemove(kv)) continue;
             kv.Value.Cancel();
             try { await flush(kv.Key).ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
             catch (Exception e) { onError?.Invoke(kv.Key, e); }
         }
         await Task.WhenAll(_running.Values.ToArray()).ConfigureAwait(false);

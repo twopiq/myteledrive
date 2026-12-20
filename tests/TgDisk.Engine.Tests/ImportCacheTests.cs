@@ -1,0 +1,59 @@
+using System.Security.Cryptography;
+using TgDisk.Engine;
+using TgDisk.Telegram;
+
+namespace TgDisk.Engine.Tests;
+
+public class ImportCacheTests
+{
+    private static async Task<UploadedDoc> ForwardAsync(Env e, string name, byte[] data, string? caption = "forwarded")
+    {
+        using var ms = new MemoryStream(data);
+        return await e.Tg.UploadStreamAsync(e.Ch, ms, data.Length, name, caption ?? "", null, default);
+    }
+
+    [Fact]
+    public async Task Foreign_document_in_channel_appears_on_disk_and_is_readable()
+    {
+        await using var e = await Env.CreateAsync();
+        var data = RandomNumberGenerator.GetBytes(3 * 1024 * 1024 + 7);
+        await ForwardAsync(e, "photo-from-phone.zip", data);
+        Assert.Equal(1, await e.Engine.ImportForeignAsync());
+        var node = e.Engine.Stat(@"\Telegram\photo-from-phone.zip")!;
+        Assert.Equal(data.Length, node.Size);
+        Assert.Equal(data, await e.ReadAllAsync(node.Id, data.Length));
+        Assert.Equal(0, await e.Engine.ImportForeignAsync()); // takror qo'shilmaydi
+    }
+
+    [Fact]
+    public async Task Own_chunks_and_index_messages_are_not_imported()
+    {
+        await using var e = await Env.CreateAsync();
+        await e.PutAsync(@"\mine.bin", RandomNumberGenerator.GetBytes(3 * 1024 * 1024));
+        Assert.Equal(0, await e.Engine.ImportForeignAsync());
+        Assert.Null(e.Engine.Stat(@"\Telegram"));
+    }
+
+    [Fact]
+    public async Task Deleted_imported_file_is_not_resurrected()
+    {
+        await using var e = await Env.CreateAsync();
+        e.Engine.PurgeDelaySeconds = 3600;
+        await ForwardAsync(e, "x.bin", RandomNumberGenerator.GetBytes(5000));
+        await e.Engine.ImportForeignAsync();
+        e.Engine.Delete(@"\Telegram\x.bin");
+        Assert.Equal(0, await e.Engine.ImportForeignAsync());
+        Assert.Null(e.Engine.Stat(@"\Telegram\x.bin"));
+    }
+
+    [Fact]
+    public async Task Cache_is_cleared_after_file_read_fully_in_sequence()
+    {
+        await using var e = await Env.CreateAsync(readAhead: 0);
+        var data = RandomNumberGenerator.GetBytes(5 * 1024 * 1024);
+        var n = await e.PutAsync(@"\big.bin", data);
+        e.Cache.Clear();
+        Assert.Equal(data, await e.ReadAllAsync(n.Id, data.Length, step: 1 << 20));
+        Assert.Equal(0, e.Cache.CurrentBytes);
+    }
+}

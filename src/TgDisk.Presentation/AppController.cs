@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using TgDisk.Core.Chunking;
 using TgDisk.Core.Crypto;
 using TgDisk.Core.Metadata;
+using TgDisk.Core.Models;
 using TgDisk.Engine;
 using TgDisk.Infrastructure;
 using TgDisk.Mount;
@@ -103,7 +104,12 @@ public sealed class AppController : ObservableObject
     /// <summary>Holat haqida foydalanuvchiga ko'rsatiladigan izoh (xato matni va h.k.).</summary>
     public string? Message { get => _message; private set => SetProperty(ref _message, value); }
 
+    /// <summary>Indeks shifrlangan, lekin bu qurilma/foydalanuvchida kalit yo'q: foydalanuvchi kalitni tiklashi kerak (Shifrlash... oynasi ochiq bo'lishi kerak).</summary>
+    public bool KeyRequired { get; private set; }
+
     public int PendingUploads => _engine?.PendingUploads ?? 0;
+    /// <summary>Joriy yuklash: foiz/tezlik/qolgan vaqt (yo'q bo'lsa null). UI taymer bilan so'raydi.</summary>
+    public TgDisk.Engine.UploadProgressInfo? UploadProgress => _engine?.UploadProgress;
     public string DrivePath => Config.DriveLetter + "\\";
 
     /// <summary>Dastur ochilganda chaqiriladi.</summary>
@@ -112,12 +118,13 @@ public sealed class AppController : ObservableObject
         var mode = VaultDetector.Detect(_paths.Vault);
         switch (mode)
         {
-            case VaultMode.None: State = AppState.NeedsLogin; return;
+            case VaultMode.None: _log("Kirish kerak: vault.bin topilmadi yoki tanilmadi (" + _paths.Vault + ")."); State = AppState.NeedsLogin; return;
             case VaultMode.Portable: State = AppState.NeedsUnlock; return;
             case VaultMode.MachineBound:
                 _vault = _env.OpenMachineVault();
                 if (_vault is null)
                 {
+                    _log("Kirish kerak: vault.bin ochilmadi (DPAPI/buzilgan fayl yoki boshqa foydalanuvchi).");
                     Message = Strings.VaultForeignMachine;
                     State = AppState.NeedsLogin; return;
                 }
@@ -148,7 +155,7 @@ public sealed class AppController : ObservableObject
             State = AppState.Connecting;
             var idStr = _vault!.Get("api_id"); var hash = _vault.Get("api_hash"); var phone = _vault.Get("phone");
             if (!int.TryParse(idStr, out int id) || string.IsNullOrEmpty(hash) || string.IsNullOrEmpty(phone))
-            { State = AppState.NeedsLogin; return; }
+            { _log("Kirish kerak: vault'da api_id/api_hash/telefon to'liq emas."); State = AppState.NeedsLogin; return; }
 
             _gateway = _env.CreateGateway(new TelegramCredentials(id, hash), new SessionStream(_vault, "session"));
             AuthState auth;
@@ -157,6 +164,7 @@ public sealed class AppController : ObservableObject
             if (auth != AuthState.LoggedIn)
             {
                 await _gateway.DisposeAsync().ConfigureAwait(false); _gateway = null;
+                _log($"Kirish kerak: Telegram sessiyasi yaroqsiz yoki yo'q (holat: {auth}).");
                 Message = Strings.SessionExpired;
                 State = AppState.NeedsLogin; return;
             }
@@ -196,16 +204,21 @@ public sealed class AppController : ObservableObject
                 protector: master is null ? null : new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master)));
             var cache = new BlockCache(_paths.BlockCache, (long)Config.CacheMaxGiB << 30);
             long chunk = ChunkPlanner.NormalizeChunkSize((long)Config.ChunkSizeMiB * ChunkPlanner.MiB, _gateway.IsPremium);
-            var opts = new EngineOptions(chunk, (int)(Config.ReadAheadMiB));
+            var opts = new EngineOptions(chunk, (int)(Config.ReadAheadMiB), EvictCacheAfterFullRead: Config.EvictCacheEarly);
             _engine = new DriveEngine(_meta, _gateway, channel, cache, _paths.Staging,
                 Path.Combine(_paths.AccountDir(AccountId), "outbox.txt"), opts);
+            _engine.Log = _log;
+            _engine.Exclude = new ExcludeMatcher(Config.ExcludePatterns);
             _engine.FolderChannels = Config.FolderChannels;
             _engine.ChannelTitlePrefix = Config.ControlChannelTitle;
-            if (master is not null) _engine.Crypto = new EngineCrypto(master, _vault!.Get(KeyEncryptNew) != "0");
+            // Shifrlash UI vaqtincha olib tashlangan: yangi fayllar shifrlanmaydi; avval shifrlangan fayllar (kalit vault'da bo'lsa) o'qilaveradi.
+            if (master is not null) _engine.Crypto = new EngineCrypto(master, false);
             _sync = new IndexSync(_meta, _gateway, channel, Config.DeviceId, new FloodPolicy())
             {
                 Protector = master is null ? null : new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master)),
                 Bundle = KeyBundle.FromJson(_vault!.Get(KeyBundleName)),
+                Log = _log,
+                SkipNode = n => n.Kind == NodeKind.File && n.Current is null && _engine!.IsExcluded(n.Name), // sinxronlanmaydigan fayllar indeksga ham kirmaydi
             };
             _fs = new DriveFileSystem(_engine, TimeSpan.FromSeconds(Config.FlushDelaySeconds), _log);
             await _engine.RunOutboxAsync(ct).ConfigureAwait(false); // oldingi sessiyadan qolgan yuklashlar
@@ -278,11 +291,51 @@ public sealed class AppController : ObservableObject
         if (_engine?.Crypto is { } c) c.EncryptNew = on;
     }
 
+    /// <summary>
+    /// Shifrlashni butunlay o'chiradi: parol tekshiriladi, barcha shifrlangan fayllar ochiq holda qayta yuklanadi, so'ng kalit qurilmadan va indeksdan olib tashlanadi.
+    /// Hamma fayl muvaffaqiyatli o'tkazilmaguncha kalit saqlanadi (xato bo'lsa istisno). Qaytadi: o'tkazilgan fayllar soni.
+    /// </summary>
+    public async Task<int> DisableEncryptionAsync(string password, Action<int, int>? progress = null, CancellationToken ct = default)
+    {
+        if (_vault is null || _engine is null || _meta is null) throw new InvalidOperationException("Avval tizimga kiring.");
+        if (!EncryptionEnabled) throw new InvalidOperationException("Shifrlash yoqilmagan.");
+        var bundle = KeyBundle.FromJson(_vault.Get(KeyBundleName));
+        if (bundle is not null)
+        {
+            if (string.IsNullOrEmpty(password)) throw new System.Security.Cryptography.CryptographicException("Parol bo'sh.");
+            await Task.Run(() => bundle.Unwrap(password), ct).ConfigureAwait(false); // noto'g'ri parol — CryptographicException
+        }
+        SetEncryptNewFiles(false); // bundan keyin yuklanadigan hamma narsa ochiq holda
+        var files = _meta.LiveFilesWithContent().Where(n => n.Current!.Encrypted && n.Size > 0).ToList();
+        int done = 0; progress?.Invoke(0, files.Count);
+        foreach (var f in files)
+        {
+            ct.ThrowIfCancellationRequested();
+            await _engine.PrepareWriteAsync(f.Id, truncate: false, ct).ConfigureAwait(false); // shifrlangan versiyani ochib staging'ga oladi
+            var first = new byte[1];
+            if (await _engine.ReadAsync(f.Id, 0, first, ct).ConfigureAwait(false) < 1) throw new IOException("Faylni o'qib bo'lmadi: " + f.Name);
+            _engine.Write(f.Id, 0, first); // o'zgarmagan bayt: faylni "o'zgargan" deb belgilaydi, yangi versiya ochiq holda yuklanadi
+            await _engine.FlushAsync(f.Id, ct).ConfigureAwait(false);
+            done++;
+            progress?.Invoke(done, files.Count);
+        }
+        var left = _meta.LiveFilesWithContent().Count(n => n.Current!.Encrypted && n.Size > 0);
+        if (left > 0) throw new IOException($"{left} ta fayl hali shifrlangan holda — shifrlash o'chirilmadi (qayta urinib ko'ring).");
+
+        _engine.Crypto = null;
+        _meta.SetProtector(null);
+        if (_sync is not null) { _sync.Protector = null; _sync.Bundle = null; }
+        _vault.Remove(KeyMaster); _vault.Remove(KeyBundleName); _vault.Remove(KeyEncryptNew);
+        _log($"Shifrlash o'chirildi ({done} ta fayl ochiq holatga o'tkazildi).");
+        try { await SyncIndexAsync(ct).ConfigureAwait(false); } catch (Exception e) when (e is not OperationCanceledException) { _log("Indeksni yangilab bo'lmadi: " + e.Message); }
+        return done;
+    }
+
     /// <summary>Parolni almashtiradi (fayllar qayta shifrlanmaydi). Eski parol noto'g'ri bo'lsa false.</summary>
     public bool ChangeEncryptionPassword(string oldPassword, string newPassword)
     {
         var bundle = KeyBundle.FromJson(_vault?.Get(KeyBundleName));
-        if (bundle is null || string.IsNullOrEmpty(newPassword)) return false;
+        if (bundle is null || string.IsNullOrEmpty(newPassword) || string.IsNullOrEmpty(oldPassword)) return false;
         try { var nb = bundle.Rewrap(oldPassword, newPassword); _vault!.Set(KeyBundleName, nb.ToJson()); if (_sync is not null) _sync.Bundle = nb; }
         catch (System.Security.Cryptography.CryptographicException) { return false; }
         return true;
@@ -325,11 +378,22 @@ public sealed class AppController : ObservableObject
         try
         {
             await _fs.FlushAllAsync().ConfigureAwait(false);
-            await _engine.RunOutboxAsync(ct).ConfigureAwait(false);
+            await Phase("yuklash navbati", () => _engine.RunOutboxAsync(ct)).ConfigureAwait(false);
+            if (Config.RemoveDeletedFromTelegram) await Phase("Telegram'da o'chirilganlarni tekshirish", () => _engine.RemoveVanishedAsync(ct)).ConfigureAwait(false);
+            if (Config.ImportChannelFiles) await Phase("kanal fayllarini import qilish", () => _engine.ImportForeignAsync(ct)).ConfigureAwait(false);
             Message = null;
-            await SyncIndexAsync(ct).ConfigureAwait(false);
+            await Phase("indeks almashish", () => SyncIndexAsync(ct)).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException) { Message = LogRedactor.Redact(e.Message); _log("Sinxronlash xatosi: " + Message); }
+    }
+
+    /// <summary>Sinxronlash bosqichini bajaradi; xato bo'lsa qaysi bosqichda bo'lganini log'ga yozadi (xato yuqoriga uzatiladi).</summary>
+    private Task Phase<T>(string name, Func<Task<T>> op) => Phase(name, (Func<Task>)(() => op()));
+
+    private async Task Phase(string name, Func<Task> op)
+    {
+        try { await op().ConfigureAwait(false); }
+        catch (Exception e) when (e is not OperationCanceledException) { _log($"Sinxronlash bosqichida xato [{name}]: {e.GetType().Name}: {LogRedactor.Redact(e.Message)}"); throw; }
     }
 
     /// <summary>Davriy fon sinxronlash (Config.SyncIntervalSeconds > 0 bo'lsa). Xatolar loopni to'xtatmaydi.</summary>
@@ -341,7 +405,12 @@ public sealed class AppController : ObservableObject
         _syncLoopTask = Task.Run(async () =>
         {
             using var timer = new PeriodicTimer(period);
-            try { while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false)) await SyncTickAsync(ct).ConfigureAwait(false); }
+            try
+            {
+                // yangi qurilmada fayllar 5 daqiqa kutmasdan ko'rinishi uchun: ulangandan keyin darhol bir marta sinxronlaymiz
+                await SyncTickAsync(ct).ConfigureAwait(false);
+                while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false)) await SyncTickAsync(ct).ConfigureAwait(false);
+            }
             catch (OperationCanceledException) { }
         });
     }
@@ -352,8 +421,11 @@ public sealed class AppController : ObservableObject
         if (State != AppState.Mounted || _engine is null) return;
         try
         {
-            await _engine.RunOutboxAsync(ct).ConfigureAwait(false);
-            await SyncIndexAsync(ct).ConfigureAwait(false);
+            await Phase("yuklash navbati", () => _engine.RunOutboxAsync(ct)).ConfigureAwait(false);
+            await Phase("o'chirilganlarni tozalash", () => _engine.PurgeDeletedAsync(ct)).ConfigureAwait(false); // o'chirilgan fayllarni Telegram'dan ham tozalash
+            if (Config.RemoveDeletedFromTelegram) await Phase("Telegram'da o'chirilganlarni tekshirish", () => _engine.RemoveVanishedAsync(ct)).ConfigureAwait(false); // Telegram'da o'chirilganlar diskdan ham ketadi
+            if (Config.ImportChannelFiles) await Phase("kanal fayllarini import qilish", () => _engine.ImportForeignAsync(ct)).ConfigureAwait(false); // kanalga forward qilingan fayllar
+            await Phase("indeks almashish", () => SyncIndexAsync(ct)).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException) { _log("Davriy sinxronlash xatosi: " + LogRedactor.Redact(e.Message)); }
     }
@@ -363,6 +435,7 @@ public sealed class AppController : ObservableObject
     {
         if (_sync is null) return new PullResult(0, 0, 0);
         var res = await _sync.PullAsync(ct).ConfigureAwait(false);
+        _log($"Indeks sinxronlash: qurilma id={Config.DeviceId:N}, boshqa qurilmalardan o'qildi={res.DevicesRead}, birlashtirildi={res.Merged}, o'tkazib yuborildi={res.Skipped}.");
         await _sync.PushAsync(ct).ConfigureAwait(false);
         if (res.Skipped > 0) Message = Strings.RemoteIndexEncrypted;
         return res;
@@ -371,19 +444,64 @@ public sealed class AppController : ObservableObject
     /// <summary>Yangi qurilmada: kanaldagi kalit bundle'ini parol bilan ochadi va shifrlashni shu qurilmada yoqadi. Parol noto'g'ri yoki bundle yo'q bo'lsa false.</summary>
     public async Task<bool> RestoreKeyFromChannelAsync(string password, CancellationToken ct = default)
     {
-        if (_sync is null || _vault is null) return false;
-        var bundle = await _sync.FetchKeyBundleAsync(ct).ConfigureAwait(false);
+        if (_vault is null || string.IsNullOrEmpty(password)) return false;
+        KeyBundle? bundle;
+        if (_sync is not null) bundle = await _sync.FetchKeyBundleAsync(ct).ConfigureAwait(false);
+        else if (_gateway is not null) // diskni ulash indeks kaliti yo'qligi sababli to'xtagan: vaqtinchalik indeks bilan kanaldan bundle'ni olamiz
+        {
+            var channel = await _gateway.EnsureChannelAsync(Config.ControlChannelTitle, ct).ConfigureAwait(false);
+            var tmp = Path.Combine(Path.GetTempPath(), "tgdisk-keyfetch-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                using var tmpMeta = new MetadataStore(tmp, Guid.NewGuid());
+                bundle = await new IndexSync(tmpMeta, _gateway, channel, Guid.NewGuid(), new FloodPolicy()).FetchKeyBundleAsync(ct).ConfigureAwait(false);
+            }
+            finally { try { Directory.Delete(tmp, true); } catch (IOException) { } }
+        }
+        else return false;
         if (bundle is null) return false;
         byte[] master;
-        try { master = bundle.Unwrap(password); }
+        try { master = await Task.Run(() => bundle.Unwrap(password), ct).ConfigureAwait(false); }
         catch (System.Security.Cryptography.CryptographicException) { return false; }
         _vault.Set(KeyBundleName, bundle.ToJson());
         ApplyMasterKey(master, true);
         Message = null;
+        await RetryIfKeyWasRequiredAsync(ct).ConfigureAwait(false);
         return true;
     }
 
+    /// <summary>Tiklash kaliti (64 belgi) + yangi parol bilan shifrlashni shu qurilmada tiklaydi (parol/kanal bundle'i bo'lmaganda ham ishlaydi).</summary>
+    public async Task<bool> RestoreFromRecoveryKeyAsync(string recoveryKey, string newPassword, CancellationToken ct = default)
+    {
+        bool wasRequired = KeyRequired;
+        if (!await Task.Run(() => RestoreFromRecoveryKey(recoveryKey, newPassword), ct).ConfigureAwait(false)) return false;
+        await RetryIfKeyWasRequiredAsync(ct).ConfigureAwait(false);
+        if (wasRequired && State != AppState.Mounted)
+        {
+            // kalit mahalliy indeksni ocholmadi (noto'g'ri kalit): vault'ni qayta urinish mumkin bo'lishi uchun tozalaymiz
+            _vault!.Remove(KeyMaster); _vault.Remove(KeyBundleName); _vault.Remove(KeyEncryptNew);
+            KeyRequired = true; Message = Strings.IndexKeyRequired;
+            return false;
+        }
+        return true;
+    }
+
+    private async Task RetryIfKeyWasRequiredAsync(CancellationToken ct)
+    {
+        if (!KeyRequired || State != AppState.Error) return;
+        KeyRequired = false;
+        await RetryAsync(ct).ConfigureAwait(false);
+    }
+
     /// <summary>Xavfsiz uzish: avval kutayotgan yuklashlar, keyin disk, keyin sessiya.</summary>
+    /// <summary>Chiqishda kichik yuklashlarni tugatish uchun muhlat; undan keyin yuklash bekor qilinadi.</summary>
+    public TimeSpan StopGracePeriod { get; set; } = TimeSpan.FromSeconds(8);
+    /// <summary>Bekor qilingandan keyin uzish tugashini kutish chegarasi.</summary>
+    public TimeSpan StopHardLimit { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Chiqishda yakuniy sinxronlash (o'chirilganlarni kanaldan tozalash + indeksni almashish) uchun chegara.</summary>
+    public TimeSpan StopSyncLimit { get; set; } = TimeSpan.FromSeconds(6);
+
     public async Task StopAsync()
     {
         if (State is AppState.Stopped or AppState.Stopping) return;
@@ -391,12 +509,45 @@ public sealed class AppController : ObservableObject
         try
         {
             if (_syncLoop is not null) { _syncLoop.Cancel(); try { await (_syncLoopTask ?? Task.CompletedTask).ConfigureAwait(false); } catch (OperationCanceledException) { } }
-            if (_host is not null) await _host.UnmountAsync(CancellationToken.None).ConfigureAwait(false); // ichida FlushAll
+            // Muloyim to'xtatish: kichik fayllar yuklanib ulgurishi uchun qisqa muhlat; katta yuklash tugamasa BEKOR qilinadi
+            // (fayl staging/outbox'da qoladi va keyingi ishga tushirishda davom etadi) — dastur hech qachon yuklash tugashini kutib qotib qolmaydi.
+            var graceful = Task.Run(async () =>
+            {
+                if (_host is not null) await _host.UnmountAsync(CancellationToken.None).ConfigureAwait(false); // ichida FlushAll
+                if (_engine is not null)
+                    try { await _engine.RunOutboxAsync().ConfigureAwait(false); }
+                    catch (OperationCanceledException) { }
+                    catch (Exception e) { _log("Chiqishda yuklash xatosi: " + e.Message); }
+            });
+            if (await Task.WhenAny(graceful, Task.Delay(StopGracePeriod)).ConfigureAwait(false) != graceful)
+            {
+                _log($"Chiqish: yuklash {StopGracePeriod.TotalSeconds:0} soniyada tugamadi — bekor qilinmoqda (fayl keyingi ishga tushirishda davom etadi).");
+                _engine?.CancelUploads();
+                if (await Task.WhenAny(graceful, Task.Delay(StopHardLimit)).ConfigureAwait(false) != graceful)
+                    _log("Chiqish: uzish tugamadi, majburan davom etilmoqda.");
+            }
+            // Yakuniy sinxronlash: yopishdan oldin indeks (papka/nom/o'chirish o'zgarishlari) va o'chirilgan fayllar Telegram'ga yetib boradi.
+            // Qisqa chegara bilan — katta yuklash kabi qotib qolmaydi.
+            if (_engine is not null && _sync is not null)
+            {
+                using var syncCts = new CancellationTokenSource(StopSyncLimit);
+                try
+                {
+                    await _engine.PurgeDeletedAsync(syncCts.Token).ConfigureAwait(false);
+                    await SyncIndexAsync(syncCts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { _log("Chiqish: yakuniy sinxronlash vaqt chegarasida tugamadi (keyingi ishga tushirishda davom etadi)."); }
+                catch (Exception e) { _log("Chiqishda sinxronlash xatosi: " + LogRedactor.Redact(e.Message)); }
+            }
             if (_engine is not null)
             {
-                try { await _engine.RunOutboxAsync().ConfigureAwait(false); } catch (Exception e) { _log("Chiqishda yuklash xatosi: " + e.Message); }
                 if (_engine.PendingUploads > 0) Message = Strings.PendingUploadsLeft(_engine.PendingUploads);
-                await _engine.DisposeAsync().ConfigureAwait(false);
+                if (graceful.IsCompleted)
+                {
+                    try { _engine.ClearCaches(); _log("Chiqish: kesh tozalandi (yuklanmagan fayllar saqlandi)."); }
+                    catch (Exception e) { _log("Keshni tozalab bo'lmadi: " + e.Message); }
+                    await _engine.DisposeAsync().ConfigureAwait(false);
+                }
             }
             _fs?.Dispose(); _meta?.Dispose();
             if (_gateway is not null) await _gateway.DisposeAsync().ConfigureAwait(false);
@@ -407,6 +558,8 @@ public sealed class AppController : ObservableObject
 
     private void Fail(Exception e)
     {
+        KeyRequired = e is InvalidDataException && e.Message.Contains("kalit", StringComparison.OrdinalIgnoreCase);
+        if (KeyRequired) { Message = Strings.IndexKeyRequired; _log("Xato: indeks shifrlangan, kalit yo'q — Shifrlash... oynasida kalitni tiklang."); State = AppState.Error; return; }
         Message = LogRedactor.Redact(e.Message);
         _log($"Xato: {e.GetType().Name}: {Message}");
         State = AppState.Error;

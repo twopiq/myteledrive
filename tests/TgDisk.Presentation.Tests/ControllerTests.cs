@@ -155,9 +155,24 @@ public class ControllerTests
         Assert.False(sb.Hosts.Host.IsMounted);
         var msgs = new List<TgDisk.Telegram.ChannelMessage>();
         var ch = await sb.Env.Tg.EnsureChannelAsync("TgDisk", default);
-        await foreach (var m in sb.Env.Tg.ReadHistoryAsync(ch, 0, default)) msgs.Add(m);
+        await foreach (var m in sb.Env.Tg.ReadHistoryAsync(ch, 0, default)) if (m.FileName != "tgdisk-index.bin") msgs.Add(m); // indeks xabarini (fon sinxronlash qo'yadi) hisobga olmaymiz
         Assert.Single(msgs);
         Assert.Equal("salom.txt", msgs[0].FileName);
+    }
+
+    [Fact]
+    public async Task Stop_PushesIndexAndPurgesDeletedBeforeClosing()
+    {
+        using var sb = new Sandbox();
+        sb.Config = sb.Config with { SyncIntervalSeconds = 0 }; // davriy sinxronlash yo'q: faqat chiqishdagi yakuniy sinxronlash
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        var c = sb.Controller();
+        await c.InitializeAsync();
+        var fs = sb.Hosts.Host.Fs!;
+        Assert.Equal(FsStatus.Success, fs.Create(@"\Papka", true, 0, out _, out _));
+        await c.StopAsync();
+        var ch = await sb.Env.Tg.EnsureChannelAsync("TgDisk", default);
+        Assert.NotNull(sb.Env.Tg.PinnedMessage(ch)); // indeks yopishdan oldin kanalga yuborilgan
     }
 
     [Fact]

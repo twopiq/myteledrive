@@ -23,7 +23,7 @@ Telegram'ni Windows diskiga aylantiruvchi portable C#/.NET 10 dastur (reja: Tele
 | 15 | ✅ | Kod imzosi: build/publish.ps1, build/sign.ps1, CI va release workflow, docs/SIGNING.md (haqiqiy imzo hali bajarilmagan, skriptlar Windows'da sinalmagan) |
 | 16 | ✅ | Cloud Files API rejimi (`MountMode="cloud"`, `CloudRoot`): placeholder + hydration + mahalliy o'zgarishlarni yuklash. Faqat kompilyatsiya va yadro testlari — Windows'da sinalmagan |
 | 17 | ✅ | Tilni ishlayotganda almashtirish: bosh oynada til tanlagich, `AppController.SetLanguage`, oynalar qayta yaratiladi (UI Windows'da sinalmagan) |
-| 18 | ✅ | Yakuniy tekshiruv: Release build 0 ogohlantirish/0 xato, 235 test o'tdi, repoda sirlar yo'q |
+| 18 | ✅ | Yakuniy tekshiruv: Release build 0 ogohlantirish/0 xato, 260 test o'tdi, repoda sirlar yo'q |
 | 19 | ✅ | Yangilanishni tekshirish va tekshiruvli yuklash: `TgDisk.Updates` (GitHub Releases, SemVer, SHA-256, zip-slip himoyasi, faqat ishonchli HTTPS hostlar), `AppConfig.CheckUpdates`/`UpdateRepo`, bosh oynada "Yangilash" tugmasi. Almashtirish qo'lda (20-bosqichgacha). Haqiqiy GitHub release bilan sinalmagan |
 | 20 | ⏳ reja | Foydalanuvchi tasdig'i bilan almashtirish (yordamchi jarayon, zaxira/rollback); birinchi Windows testidan keyin |
 | 21 | ⏳ reja (shartli) | Imzo tekshiruvi bilan avtomatik yangilash; faqat kod imzosi bajarilgach |

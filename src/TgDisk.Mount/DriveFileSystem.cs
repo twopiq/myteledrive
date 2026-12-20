@@ -79,7 +79,11 @@ public sealed class DriveFileSystem : IDisposable
             int got = await _engine.ReadAsync(h.NodeId, offset, dest, ct).ConfigureAwait(false);
             return got > 0 ? (FsStatus.Success, got) : (FsStatus.EndOfFile, 0);
         }
-        catch (Exception e) { return (Map(e), 0); }
+        catch (Exception e)
+        {
+            _log?.Invoke($"O'qish xatosi (tugun {h.NodeId:N}, offset {offset}, {dest.Length} bayt): {e.GetType().Name}: {e.Message}");
+            return (Map(e), 0);
+        }
     }
 
     public FsStatus Write(FsHandle h, long offset, ReadOnlySpan<byte> data, bool writeToEnd, bool constrained,

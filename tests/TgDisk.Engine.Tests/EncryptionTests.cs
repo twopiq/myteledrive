@@ -100,12 +100,28 @@ public class EncryptionEngineTests
         var data = new byte[MiB];
         for (int i = 0; i + marker.Length < data.Length; i += marker.Length) marker.CopyTo(data, i);
         var n = await e.PutAsync(@"\k.bin", data);
-        await e.ReadAllAsync(n.Id, data.Length);
+        await e.ReadAllAsync(n.Id, data.Length / 2); // yarmini o'qiymiz: to'liq ketma-ket o'qishda kesh avtomatik tozalanadi
         foreach (var f in Directory.EnumerateFiles(Path.Combine(e.Dir, "cache"), "*", SearchOption.AllDirectories))
             Assert.Equal(-1, File.ReadAllBytes(f).AsSpan().IndexOf(marker));
         int calls = e.Tg.ReadBlockCalls;
-        await e.ReadAllAsync(n.Id, data.Length);
+        await e.ReadAllAsync(n.Id, data.Length / 2);
         Assert.Equal(calls, e.Tg.ReadBlockCalls); // ikkinchi o'qish keshdan
+    }
+
+    [Fact]
+    public async Task ClearCaches_RemovesReadCache_ButKeepsPendingUploads()
+    {
+        await using var e = await Env.CreateAsync(chunk: 2 * MiB);
+        var data = new byte[MiB];
+        Random.Shared.NextBytes(data);
+        var n = await e.PutAsync(@"\c.bin", data);
+        e.Engine.ClearCaches(); // yuklangan faylning mahalliy nusxasi o'chadi, o'qish Telegram orqali keshni to'ldiradi
+        await e.ReadAllAsync(n.Id, data.Length / 2);
+        var cacheDir = Path.Combine(e.Dir, "cache");
+        Assert.NotEmpty(Directory.EnumerateFiles(cacheDir, "*", SearchOption.AllDirectories));
+        e.Engine.ClearCaches();
+        Assert.Empty(Directory.EnumerateFiles(cacheDir, "*", SearchOption.AllDirectories));
+        Assert.Equal(data.Length, (await e.ReadAllAsync(n.Id, data.Length)).Length); // kesh o'chgach ham o'qiladi (Telegram'dan)
     }
 
     [Fact]

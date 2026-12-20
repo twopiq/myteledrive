@@ -7,13 +7,13 @@ using TgDisk.Telegram;
 
 namespace TgDisk.App;
 
-/// <summary>Haqiqiy vault/Telegram yaratuvchi. Mavjud vault qayta kirishdan oldin vault.bin.bak ga ko'chiriladi (yo'qolmasligi uchun).</summary>
-internal sealed class RealEnvironment(PortablePaths paths, Action<string> log) : IAppEnvironment
+/// <summary>Haqiqiy vault/Telegram yaratuvchi. Mavjud vault qayta kirishdan oldin vault.bin.bak-<vaqt> ga ko'chiriladi (yo'qolmasligi uchun).</summary>
+internal sealed class RealEnvironment(PortablePaths paths, Action<string> log, int parallelTransfers = 8) : IAppEnvironment
 {
     private void Backup()
     {
         if (!File.Exists(paths.Vault)) return;
-        File.Copy(paths.Vault, paths.Vault + ".bak", overwrite: true);
+        File.Copy(paths.Vault, paths.Vault + ".bak-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), overwrite: false); // har safar yangi nom: oldingi zaxira ustiga yozilmaydi
         File.Delete(paths.Vault);
     }
 
@@ -23,7 +23,7 @@ internal sealed class RealEnvironment(PortablePaths paths, Action<string> log) :
     public ISecretVault? OpenPortableVault(string password) { var v = new PasswordVault(paths.Vault); return v.TryUnlock(password) ? v : null; }
 
     public ITelegramGateway CreateGateway(TelegramCredentials creds, Stream session) =>
-        new WTelegramGateway(creds, session, new FloodPolicy(log: log), parallelTransfers: 4);
+        new WTelegramGateway(creds, session, new FloodPolicy(log: log), parallelTransfers: parallelTransfers);
 }
 
 internal sealed class WinFspHostFactory : IDriveHostFactory

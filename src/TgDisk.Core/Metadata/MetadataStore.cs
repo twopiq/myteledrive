@@ -103,6 +103,40 @@ public sealed class MetadataStore : IDisposable
         }
     }
 
+    /// <summary>Tugun (o'chirilgan tombstone ham) mavjudmi.</summary>
+    public bool ExistsIncludingDeleted(Guid id) { lock (_gate) return _nodes.ContainsKey(id); }
+
+    /// <summary>Berilgan ID bilan papka yaratadi (mavjud bo'lsa o'tkazib yuboradi). ID barqaror bo'lgani uchun qurilmalar o'rtasida takrorlanmaydi.</summary>
+    public Node EnsureFolderWithId(Guid id, Guid parentId, string name)
+    {
+        lock (_gate)
+        {
+            if (_nodes.TryGetValue(id, out var existing)) return existing;
+            Require(parentId);
+            var now = _now();
+            _clock = _clock.Tick(now);
+            var node = new Node(id, parentId, name, NodeKind.Folder, 0, now, now, FileAttributes.Directory, null, null, false, _clock);
+            Apply(node);
+            FixStructure(id); // nom to'qnashsa "(conflict ...)" qo'shiladi
+            return _nodes[id];
+        }
+    }
+
+    /// <summary>Tashqaridan (masalan, kanalga forward qilingan) fayl tugunini kontent bilan qo'shadi. ID mavjud bo'lsa (hatto o'chirilgan bo'lsa ham) hech narsa qilmaydi.</summary>
+    public Node? ImportFile(Guid id, Guid parentId, string name, long size, DateTimeOffset date, FileVersion version)
+    {
+        lock (_gate)
+        {
+            if (_nodes.ContainsKey(id)) return null;
+            Require(parentId);
+            _clock = _clock.Tick(_now());
+            var node = new Node(id, parentId, name, NodeKind.File, size, date, date, FileAttributes.Normal, null, version, false, _clock);
+            Apply(node);
+            FixStructure(id);
+            return _nodes[id];
+        }
+    }
+
     /// <summary>Yangi versiya o'rnatiladi (fayl yuklangandan keyin).</summary>
     public Node SetContent(Guid id, FileVersion version, long size)
     {
@@ -183,6 +217,12 @@ public sealed class MetadataStore : IDisposable
         }
     }
 
+    /// <summary>O'chirilmagan, kontenti (Telegram xabarlari) bor fayllar.</summary>
+    public IReadOnlyList<Node> LiveFilesWithContent()
+    {
+        lock (_gate) return _nodes.Values.Where(n => !n.Deleted && n.Kind == NodeKind.File && n.Current is { Chunks.Count: > 0 }).ToList();
+    }
+
     /// <summary>Tombstone qo'yilgan, lekin Telegram'da xabarlari hali o'chirilmagan tugunlar.</summary>
     public IReadOnlyList<Node> DeletedWithContent()
     {
@@ -258,13 +298,13 @@ public sealed class MetadataStore : IDisposable
     }
 
     /// <summary>Barcha tugunlar (o'chirilganlar — tombstone sifatida) gzip'langan JSON ko'rinishida; qurilmalar o'rtasida almashish uchun.</summary>
-    public byte[] ExportSnapshot()
+    public byte[] ExportSnapshot(Func<Node, bool>? skip = null)
     {
         lock (_gate)
         {
             using var ms = new MemoryStream();
             using (var gz = new GZipStream(ms, CompressionLevel.Fastest, leaveOpen: true))
-                JsonSerializer.Serialize(gz, _nodes.Values.ToList(), Json);
+                JsonSerializer.Serialize(gz, (skip is null ? _nodes.Values : _nodes.Values.Where(n => !skip(n))).OrderBy(n => n.Id).ToList(), Json);
             return ms.ToArray();
         }
     }

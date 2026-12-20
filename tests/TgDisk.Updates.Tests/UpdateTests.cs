@@ -162,3 +162,56 @@ public class GitHubUpdateTests
         Assert.Null(GitHubUpdateService.ExpectedHash("garbage", "x.zip"));
     }
 }
+
+public class UpdateApplierTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "upd-" + Guid.NewGuid().ToString("N"));
+    private string Src => Path.Combine(_root, "src");
+    private string Dst => Path.Combine(_root, "dst");
+    public void Dispose() { try { Directory.Delete(_root, true); } catch (IOException) { } }
+
+    private void Put(string dir, string rel, string text)
+    {
+        var p = Path.Combine(dir, rel);
+        Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+        File.WriteAllText(p, text);
+    }
+
+    [Fact]
+    public void Apply_ReplacesFiles_KeepsBackups_AndDoesNotTouchData()
+    {
+        Put(Dst, "TgDisk.exe", "old"); Put(Dst, @"TgDisk-data/config.json", "SAQLANADI");
+        Put(Src, "TgDisk.exe", "new"); Put(Src, "extra/lib.dll", "lib"); Put(Src, @"TgDisk-data/config.json", "BUZILADI");
+
+        Assert.Equal(2, UpdateApplier.Apply(Src, Dst));
+        Assert.Equal("new", File.ReadAllText(Path.Combine(Dst, "TgDisk.exe")));
+        Assert.Equal("old", File.ReadAllText(Path.Combine(Dst, "TgDisk.exe.old")));
+        Assert.Equal("lib", File.ReadAllText(Path.Combine(Dst, "extra", "lib.dll")));
+        Assert.Equal("SAQLANADI", File.ReadAllText(Path.Combine(Dst, "TgDisk-data", "config.json")));
+
+        Assert.Equal(1, UpdateApplier.CleanupBackups(Dst));
+        Assert.False(File.Exists(Path.Combine(Dst, "TgDisk.exe.old")));
+    }
+
+    [Fact]
+    public void Apply_RollsBack_WhenACopyFails()
+    {
+        Put(Dst, "TgDisk.exe", "old"); Put(Dst, "b.dll", "oldb");
+        Put(Src, "TgDisk.exe", "new"); Put(Src, "b.dll", "newb");
+        // b.dll ni nusxalash muvaffaqiyatsiz bo'lsin: manzilda shu nomli PAPKA (nom to'qnashuvi emas, lekin yozib bo'lmaydi) — qo'lda taqlid
+        Directory.CreateDirectory(Path.Combine(Dst, "c.dll"));
+        Put(Src, "c.dll", "newc"); // File.Move(dest,...) ga yetib bormaydi: c.dll papka -> File.Exists false -> Copy xato beradi
+
+        Assert.ThrowsAny<Exception>(() => UpdateApplier.Apply(Src, Dst));
+        Assert.Equal("old", File.ReadAllText(Path.Combine(Dst, "TgDisk.exe")));
+        Assert.Equal("oldb", File.ReadAllText(Path.Combine(Dst, "b.dll")));
+        Assert.False(File.Exists(Path.Combine(Dst, "TgDisk.exe.old")));
+    }
+
+    [Fact]
+    public void Apply_RejectsUpdateWithoutMainExe()
+    {
+        Put(Src, "readme.txt", "x"); Directory.CreateDirectory(Dst);
+        Assert.Throws<UpdateException>(() => UpdateApplier.Apply(Src, Dst));
+    }
+}

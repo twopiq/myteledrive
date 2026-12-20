@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using TgDisk.Core.Crypto;
 using TgDisk.Core.Metadata;
+using TgDisk.Core.Models;
 using TgDisk.Telegram;
 
 namespace TgDisk.Engine;
@@ -47,13 +48,79 @@ public sealed class IndexSync(MetadataStore meta, ITelegramGateway tg, ChannelRe
     /// <summary>Indeks shifrlanadigan bo'lsa (kalit mavjud) — o'rnatiladi; kalit bundle'i ham yuboriladi.</summary>
     public IIndexProtector? Protector { get; set; }
     public KeyBundle? Bundle { get; set; }
+    /// <summary>Indeksga kiritilmaydigan tugunlar (masalan, sinxronlanmaydigan vaqtinchalik fayllar).</summary>
+    public Func<Node, bool>? SkipNode { get; set; }
+    public Action<string>? Log { get; set; }
+
+    private string? _lastHash;
+    private readonly List<int> _stale = [];
 
     private string Dev => deviceId.ToString("N");
 
     /// <summary>Joriy indeksni kanalga yuklaydi va pin qiladi; eski nusxani o'chiradi. Qaytadi: xabar ID.</summary>
+    private readonly Dictionary<string, SortedSet<int>> _idsByDev = [];
+    private Dictionary<Guid, string>? _prevNodes;
+
+    /// <summary>Diagnostika: indeks nima uchun qayta yuklanayotganini log'ga yozadi (qaysi tugunlar o'zgargan).</summary>
+    private void LogChanges(byte[] raw)
+    {
+        if (Log is null) return;
+        try
+        {
+            var cur = MetadataStore.ParseSnapshot(raw).ToDictionary(n => n.Id, n => $"{n.Name} [{n.Clock.WallTicks}.{n.Clock.Counter}] size={n.Size} del={n.Deleted}");
+            if (_prevNodes is null) Log($"Indeks yuklanmoqda: {cur.Count} ta tugun (birinchi marta).");
+            else
+            {
+                var diff = cur.Where(kv => !_prevNodes.TryGetValue(kv.Key, out var o) || o != kv.Value).Select(kv => kv.Value)
+                    .Concat(_prevNodes.Where(kv => !cur.ContainsKey(kv.Key)).Select(kv => "yo'qoldi: " + kv.Value)).ToList();
+                Log(diff.Count == 0
+                    ? "Indeks tugunlari o'zgarmagan (yuklash sababi: kalit/shifrlash sozlamasi yoki eski nusxalar)."
+                    : $"Indeks o'zgargan tugunlar ({diff.Count}): " + string.Join("; ", diff.Take(5)));
+            }
+            _prevNodes = cur;
+        }
+        catch (Exception e) { Log("Indeks diagnostikasi bajarilmadi: " + e.Message); }
+    }
+
+
+    private void CollectStale(int keepId)
+    {
+        // bu qurilmaning tarixdagi barcha eski indeks xabarlari (oldingi ishga tushirish/versiyalardan qolganlari ham)
+        foreach (var id in _idsByDev.GetValueOrDefault(Dev) ?? []) if (id < keepId) _stale.Add(id);
+        // boshqa qurilmalarning ham eskirgan (yangisi bor) nusxalari ortiqcha — faqat eng yangisi qoladi
+        foreach (var (dev, ids) in _idsByDev) if (dev != Dev && ids.Count > 1) foreach (var id in ids.Take(ids.Count - 1)) _stale.Add(id);
+    }
+
+    private async Task DeleteStaleAsync(int keepId)
+    {
+        var del = _stale.Distinct().Where(i => i != keepId).ToList();
+        if (del.Count == 0) { _stale.Clear(); return; }
+        try
+        {
+            await tg.DeleteMessagesAsync(channel, del, CancellationToken.None).ConfigureAwait(false);
+            foreach (var set in _idsByDev.Values) set.RemoveWhere(del.Contains);
+            _stale.Clear();
+            Log?.Invoke($"Eski indeks nusxalari o'chirildi: {del.Count}.");
+        }
+        catch (Exception e) { Log?.Invoke($"Eski indeks xabarlarini o'chirib bo'lmadi (keyingi sinxronlashda qayta uriniladi): {e.GetType().Name}: {e.Message}"); }
+    }
+
     public async Task<int> PushAsync(CancellationToken ct = default)
     {
-        var raw = meta.ExportSnapshot();
+        var raw = meta.ExportSnapshot(SkipNode);
+        // indeks o'zgarmagan bo'lsa qayta yuklamaymiz (aks holda har sinxronlashda yangi .bin xabari va eski nusxalar to'planadi)
+        // shifrlash yoqilishi / kalit bundle'i o'zgarishi ham yangi yuklashni talab qiladi (indeks mazmuni o'zgarmasa ham)
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(raw))
+            + (Protector is null ? "|0|" : "|1|") + JsonSerializer.Serialize(Bundle);
+        if (_lastPushed is { } already && hash == _lastHash)
+        {
+            // yuklash shart emas, lekin ortiqcha eski nusxalar qolgan bo'lsa tozalaymiz
+            CollectStale(already);
+            if (_stale.Count > 0) await DeleteStaleAsync(already).ConfigureAwait(false);
+            else Log?.Invoke("Indeks o'zgarmagan — qayta yuklanmadi.");
+            return already;
+        }
+        LogChanges(raw);
         var payload = Protector is null ? raw : Protector.Protect(raw);
         var cap = new IndexCaption(CaptionHeader.AppId, IndexCaption.IndexKind, 1, Dev, Protector is null ? 0 : 1,
             DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Bundle);
@@ -65,14 +132,16 @@ public sealed class IndexSync(MetadataStore meta, ITelegramGateway tg, ChannelRe
         }, ct).ConfigureAwait(false);
         await _policy.ExecuteAsync(() => tg.PinAsync(channel, up.MessageId, ct), ct).ConfigureAwait(false);
 
-        var stale = new List<int>();
-        if (_lastPushed is { } last) stale.Add(last);
+        if (_lastPushed is { } last) _stale.Add(last);
         else
             await foreach (var m in tg.ReadHistoryAsync(channel, 0, ct).ConfigureAwait(false))
-                if (m.Id < up.MessageId && IndexCaption.TryParse(m.Caption) is { } c && c.Dev == Dev) stale.Add(m.Id);
-        if (stale.Count > 0)
-            try { await tg.DeleteMessagesAsync(channel, stale, CancellationToken.None).ConfigureAwait(false); } catch (Exception) { /* keyingi pushda */ }
+                if (m.Id < up.MessageId && IndexCaption.TryParse(m.Caption) is { } c && c.Dev == Dev) _stale.Add(m.Id);
+        CollectStale(up.MessageId);
+        await DeleteStaleAsync(up.MessageId).ConfigureAwait(false);
+        _lastHash = hash;
         _lastPushed = up.MessageId;
+        if (!_idsByDev.TryGetValue(Dev, out var mine)) _idsByDev[Dev] = mine = [];
+        mine.Add(up.MessageId);
         return up.MessageId;
     }
 
@@ -114,6 +183,8 @@ public sealed class IndexSync(MetadataStore meta, ITelegramGateway tg, ChannelRe
         {
             _scanned = Math.Max(_scanned, m.Id);
             if (m.Document is null || IndexCaption.TryParse(m.Caption) is not { } c) continue;
+            if (!_idsByDev.TryGetValue(c.Dev, out var set)) _idsByDev[c.Dev] = set = [];
+            set.Add(m.Id);
             if (!_latest.TryGetValue(c.Dev, out var cur) || cur.Msg.Id < m.Id) _latest[c.Dev] = (m, c);
         }
         return new Dictionary<string, (ChannelMessage Msg, IndexCaption Cap)>(_latest);

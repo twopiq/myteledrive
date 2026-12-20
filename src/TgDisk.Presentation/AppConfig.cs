@@ -9,7 +9,18 @@ public sealed record AppConfig
     public int SchemaVersion { get; init; } = 1;
     public Guid DeviceId { get; init; } = Guid.NewGuid();
     public string DriveLetter { get; init; } = "T:";
-    public int ChunkSizeMiB { get; init; } = 1024;
+    public int ChunkSizeMiB { get; init; } = 512;
+    /// <summary>Bir vaqtda yuboriladigan 512 KiB qismlar soni (IDM'dagi "ulanishlar" kabi). 1..10; Telegram FLOOD_WAIT bersa, kamaytiring.</summary>
+    public int ParallelTransfers { get; init; } = 8;
+    /// <summary>Telegram'ga yuklanmaydigan fayl nomlari (glob: * va ?). Vaqtinchalik fayllar (Office, brauzer, tizim) shu yerda.</summary>
+    public string[] ExcludePatterns { get; init; } =
+        ["~$*", "*.tmp", ".~lock.*", "*.crdownload", "*.swp", "Thumbs.db", "desktop.ini", ".DS_Store"];
+    /// <summary>Kanalga forward qilingan/qo'lda tashlangan fayllar diskda "Telegram" papkasida ko'rinsin.</summary>
+    public bool ImportChannelFiles { get; init; } = true;
+    /// <summary>Fayl to'liq o'qib bo'lingach kesh bloklari DARHOL o'chirilsin (standart: yo'q — kesh dastur yopilganda tozalanadi).</summary>
+    public bool EvictCacheEarly { get; init; } = false;
+    /// <summary>Telegram kanalida qo'lda o'chirilgan fayl diskdan ham olib tashlansin (sinxronlashda tekshiriladi).</summary>
+    public bool RemoveDeletedFromTelegram { get; init; } = true;
     public int CacheMaxGiB { get; init; } = 2;
     public int ReadAheadMiB { get; init; } = 8;
     public int FlushDelaySeconds { get; init; } = 5;
@@ -36,6 +47,8 @@ public sealed record AppConfig
     {
         DriveLetter = Drive.IsMatch(DriveLetter ?? "") ? DriveLetter!.ToUpperInvariant() : "T:",
         ChunkSizeMiB = Math.Clamp(ChunkSizeMiB, 256, 3900),
+        ParallelTransfers = Math.Clamp(ParallelTransfers, 1, 10),
+        ExcludePatterns = (ExcludePatterns ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).ToArray(),
         CacheMaxGiB = Math.Clamp(CacheMaxGiB, 0, 1024),
         ReadAheadMiB = Math.Clamp(ReadAheadMiB, 0, 64),
         FlushDelaySeconds = Math.Clamp(FlushDelaySeconds, 0, 3600),

@@ -38,14 +38,15 @@ public partial class MainWindow : Window
             _ => Colors.Gray,
         });
         var pending = _c.PendingUploads;
-        Info.Text = (s == AppState.Mounted ? $"Disk: {_c.DrivePath}" + (pending > 0 ? $"   •   {Strings.Uploading(pending)}" : "") : "")
+        Info.Text = (s == AppState.Mounted ? $"Disk: {_c.DrivePath}" + (pending > 0 ? $"   •   {Strings.Uploading(pending)}" : "")
+                    + (_c.UploadProgress is { } up0 ? "\n" + UploadProgressText.Full(up0) : "") : "")
                     + (_c.Message is { } m ? (s == AppState.Mounted ? "\n" : "") + m : "");
         Notice.Visibility = s == AppState.Mounted ? Visibility.Visible : Visibility.Collapsed;
         bool winfsp = s == AppState.NeedsWinFsp;
         BtnWinFspPage.Visibility = BtnWinFspMsi.Visibility = winfsp ? Visibility.Visible : Visibility.Collapsed;
         BtnRetry.Visibility = s is AppState.NeedsWinFsp or AppState.Error ? Visibility.Visible : Visibility.Collapsed;
         BtnLogin.Visibility = s == AppState.NeedsLogin ? Visibility.Visible : Visibility.Collapsed;
-        BtnDrive.IsEnabled = BtnSync.IsEnabled = BtnEnc.IsEnabled = s == AppState.Mounted;
+        BtnDrive.IsEnabled = BtnSync.IsEnabled = s == AppState.Mounted;
         BtnDrive.IsEnabled &= _c.HasDrive;
         BtnFm.Visibility = s == AppState.Mounted ? Visibility.Visible : Visibility.Collapsed;
         BtnManagerOnly.Visibility = s == AppState.NeedsWinFsp ? Visibility.Visible : Visibility.Collapsed;
@@ -88,7 +89,12 @@ public partial class MainWindow : Window
         BtnUpdate.IsEnabled = false;
         try
         {
-            if (await _c.DownloadUpdateAsync() is { } dir) Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
+            if (await _c.DownloadUpdateAsync() is { } dir)
+            {
+                if (MessageBox.Show(this, Strings.UpdateInstallNow(up.Version.ToString()), "TgDisk", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes
+                    && UpdateHelper.Launch(dir)) { _quit(); return; } // dastur yopiladi, yordamchi almashtirib qayta ishga tushiradi
+                Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
+            }
         }
         finally { BtnUpdate.IsEnabled = true; Update(); }
     }
@@ -118,5 +124,4 @@ public partial class MainWindow : Window
     private void OnFileManager(object sender, RoutedEventArgs e) => OpenFileManager();
     private async void OnManagerOnly(object sender, RoutedEventArgs e) { await _c.StartManagerOnlyAsync(); }
 
-    private void OnEncryption(object sender, RoutedEventArgs e) => new EncryptionWindow(_c) { Owner = this }.ShowDialog();
 }

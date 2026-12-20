@@ -44,13 +44,17 @@ public interface ITelegramGateway : IAsyncDisposable
 
     IAsyncEnumerable<ChannelMessage> ReadHistoryAsync(ChannelRef channel, int minId, CancellationToken ct);
     Task DeleteMessagesAsync(ChannelRef channel, IReadOnlyList<int> messageIds, CancellationToken ct);
+    /// <summary>Berilgan xabar ID'laridan kanalda HALI MAVJUDLARINI qaytaradi (o'chirilganlari yo'q). Xato bo'lsa istisno — hech qachon "yo'q" deb taxmin qilinmaydi.</summary>
+    Task<IReadOnlySet<int>> GetExistingMessageIdsAsync(ChannelRef channel, IReadOnlyList<int> messageIds, CancellationToken ct);
     Task PinAsync(ChannelRef channel, int messageId, CancellationToken ct);
 }
 
 /// <summary>Telegram FLOOD_WAIT_X (X soniya kutish shart).</summary>
-public sealed class TelegramFloodException(int seconds) : Exception($"FLOOD_WAIT_{seconds}")
+public sealed class TelegramFloodException(int seconds, string? operation = null) : Exception($"FLOOD_WAIT_{seconds}")
 {
     public int Seconds { get; } = seconds;
+    /// <summary>Qaysi operatsiya (gateway metodi) FLOOD_WAIT oldi — diagnostika uchun.</summary>
+    public string? Operation { get; } = operation;
 }
 
 /// <summary>Vaqtinchalik tarmoq/server xatosi — qayta urinish mumkin.</summary>

@@ -38,11 +38,72 @@ public class EncryptionControllerTests
     }
 
     [Fact]
+    public async Task EncryptedLocalIndex_WithoutKey_CanBeRestoredByRecoveryKey()
+    {
+        var (sb, c) = await MountedAsync();
+        using var _ = sb;
+        var rk = c.EnableEncryption("parol-1");
+        var n = c.Engine!.CreateFile(@"\a.txt");
+        await c.Engine.PrepareWriteAsync(n.Id, true); c.Engine.Write(n.Id, 0, new byte[100]); await c.Engine.FlushAsync(n.Id);
+        await c.StopAsync();
+
+        // boshqa Windows foydalanuvchisi / qayta kirish: vault yangi, lekin mahalliy indeks shifrlangan
+        var v = sb.Env.OpenMachineVault()!;
+        v.Remove("master_key"); v.Remove("key_bundle"); v.Remove("encrypt_new");
+
+        var c2 = sb.Controller();
+        c2.KdfParams = new Argon2Params(1024, 1, 1);
+        await c2.InitializeAsync();
+        Assert.Equal(AppState.Error, c2.State);
+        Assert.True(c2.KeyRequired);
+
+        var wrong = KeyBundle.ExportRecoveryKey(new byte[32]);
+        Assert.False(await c2.RestoreFromRecoveryKeyAsync(wrong, "yangi-parol-1"));
+        Assert.True(c2.KeyRequired);
+        Assert.False(c2.EncryptionEnabled); // noto'g'ri kalit saqlanib qolmadi
+
+        Assert.True(await c2.RestoreFromRecoveryKeyAsync(rk, "yangi-parol-1"));
+        Assert.Equal(AppState.Mounted, c2.State);
+        Assert.NotNull(c2.Engine!.Stat(@"\a.txt"));
+    }
+
+    [Fact]
+    public async Task DisableEncryption_ConvertsFilesToPlain_RemovesKey_AndSurvivesRestart()
+    {
+        var (sb, c) = await MountedAsync();
+        using var _ = sb;
+        c.EnableEncryption("parol-1");
+        var engine = c.Engine!;
+        var data = System.Security.Cryptography.RandomNumberGenerator.GetBytes(300_000);
+        var n = engine.CreateFile(@"\secret.bin");
+        await engine.PrepareWriteAsync(n.Id, true); engine.Write(n.Id, 0, data); await engine.FlushAsync(n.Id);
+        Assert.True(engine.Get(n.Id)!.Current!.Encrypted);
+
+        await Assert.ThrowsAnyAsync<System.Security.Cryptography.CryptographicException>(() => c.DisableEncryptionAsync("xato"));
+        Assert.True(c.EncryptionEnabled);
+
+        Assert.Equal(1, await c.DisableEncryptionAsync("parol-1"));
+        Assert.False(c.EncryptionEnabled);
+        Assert.False(engine.Get(n.Id)!.Current!.Encrypted);
+        var back = new byte[data.Length];
+        Assert.Equal(data.Length, await engine.ReadAsync(n.Id, 0, back));
+        Assert.Equal(data, back);
+        await c.StopAsync();
+
+        var c2 = sb.Controller();
+        await c2.InitializeAsync();
+        Assert.Equal(AppState.Mounted, c2.State);
+        Assert.False(c2.EncryptionEnabled);
+    }
+
+    [Fact]
     public async Task ChangePassword_WrongOldFails_NewWorks()
     {
         var (sb, c) = await MountedAsync();
         using var _ = sb;
         var rk = c.EnableEncryption("eski");
+        Assert.Null(c.ShowRecoveryKey("")); // bo'sh parol qulamasligi kerak
+        Assert.False(c.ChangeEncryptionPassword("", "yangi"));
         Assert.False(c.ChangeEncryptionPassword("xato", "yangi"));
         Assert.True(c.ChangeEncryptionPassword("eski", "yangi"));
         Assert.Null(c.ShowRecoveryKey("eski"));
@@ -330,4 +391,81 @@ public class UpdateControllerTests
 
     [Fact]
     public void Defaults_are_safe() { var c = new AppConfig(); Assert.True(c.CheckUpdates); Assert.Equal("twopiq/myteledrive", c.UpdateRepo); }
+}
+
+public class UploadProgressTextTests
+{
+    private static TgDisk.Engine.UploadProgressInfo Up(double frac, TimeSpan? eta, int q = 0) =>
+        new("film.mkv", TgDisk.Engine.UploadPhase.Uploading, (long)(frac * 2_000_000_000), 2_000_000_000, 5_000_000, eta, q, 0);
+
+    [Theory]
+    [InlineData(5, "5 soniya")] [InlineData(90, "2 daq")] [InlineData(3000, "50 daq")] [InlineData(4500, "1 soat 15 daq")]
+    public void Duration_uz(int secs, string expected)
+    {
+        using var _ = Strings.Override("uz");
+        Assert.Equal(expected, UploadProgressText.Duration(TimeSpan.FromSeconds(secs)));
+    }
+
+    [Fact]
+    public void Full_text_localized_and_contains_numbers()
+    {
+        using (Strings.Override("uz")) { var t = UploadProgressText.Full(Up(0.5, TimeSpan.FromMinutes(7), 2)); Assert.Contains("50%", t); Assert.Contains("film.mkv", t); Assert.Contains("taxminan 7 daq qoldi", t); Assert.Contains("yana 2 ta", t); Assert.Contains("/s", t); }
+        using (Strings.Override("en")) Assert.Contains("about 7 min left", UploadProgressText.Full(Up(0.5, TimeSpan.FromMinutes(7))));
+        using (Strings.Override("ru")) Assert.Contains("осталось около 7 мин", UploadProgressText.Full(Up(0.5, TimeSpan.FromMinutes(7))));
+    }
+
+    [Fact]
+    public void Unknown_eta_and_hashing_and_short()
+    {
+        using var _ = Strings.Override("uz");
+        Assert.Contains("hisoblanmoqda", UploadProgressText.Full(Up(0.1, null)));
+        var h = new TgDisk.Engine.UploadProgressInfo("a", TgDisk.Engine.UploadPhase.Hashing, 50, 100, 0, null, 0, 0);
+        Assert.Contains("SHA-256", UploadProgressText.Full(h)); Assert.Equal("50%", UploadProgressText.Short(h));
+        Assert.Equal("50% · ~7 daq", UploadProgressText.Short(Up(0.5, TimeSpan.FromMinutes(7))));
+        Assert.True(TrayMenuModel.Tooltip(AppState.Mounted, 3, "50% · ~7 daq").Length <= 63);
+    }
+}
+
+public class StopTests
+{
+    /// <summary>Regressiya (Windows'da topilgan): katta yuklash ketayotganda chiqish qotib qolardi.</summary>
+    [Fact]
+    public async Task Stop_DoesNotWaitForLongUpload_AndKeepsFileQueued()
+    {
+        using var sb = new Sandbox();
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        sb.Env.Tg.UploadGate = ct => Task.Delay(Timeout.Infinite, ct); // yuklash hech qachon tugamaydi
+        var c = sb.Controller();
+        c.StopGracePeriod = TimeSpan.FromMilliseconds(300); c.StopHardLimit = TimeSpan.FromSeconds(5); c.StopSyncLimit = TimeSpan.FromMilliseconds(300);
+        await c.InitializeAsync();
+        Assert.Equal(AppState.Mounted, c.State);
+
+        var engine = c.Engine!;
+        var n = engine.CreateFile("big.bin");
+        await engine.PrepareWriteAsync(n.Id, true); engine.Write(n.Id, 0, new byte[1 << 20]);
+        var upload = Task.Run(() => engine.FlushAsync(n.Id)); // abadiy bloklanadi
+        await Task.Delay(300);
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var stop = c.StopAsync();
+        Assert.Same(stop, await Task.WhenAny(stop, Task.Delay(TimeSpan.FromSeconds(15))));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"chiqish juda sekin: {sw.Elapsed}");
+        Assert.Equal(AppState.Stopped, c.State);
+        Assert.Equal(1, engine.PendingUploads); // fayl yo'qolmadi — keyingi ishga tushirishda davom etadi
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => upload);
+    }
+
+    [Fact]
+    public async Task Stop_WithShortUploads_FinishesThemFirst()
+    {
+        using var sb = new Sandbox();
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        var c = sb.Controller();
+        await c.InitializeAsync();
+        var engine = c.Engine!;
+        var n = engine.CreateFile("small.bin");
+        await engine.PrepareWriteAsync(n.Id, true); engine.Write(n.Id, 0, new byte[1000]);
+        await c.StopAsync();
+        Assert.Equal(AppState.Stopped, c.State);
+    }
 }

@@ -1,6 +1,6 @@
 # Yangilanish rejasi (hali ishlab chiqilmagan)
 
-Holat: **19-bosqich bajarilgan** (tekshirish + tekshiruvli yuklash), 20–21 rejada. Almashtirish hozircha qo'lda: yangi zip'ni eski `TgDisk.exe` ustiga qo'yish (`TgDisk-data\` saqlanadi).
+Holat: **19-bosqich bajarilgan**, **20-bosqich kodlangan** (Windows'da hali sinalmagan), 21 rejada.
 
 ## Bosqichlar
 
@@ -12,7 +12,9 @@ Holat: **19-bosqich bajarilgan** (tekshirish + tekshiruvli yuklash), 20–21 rej
 - Maxfiylik: faqat oddiy GET; telefon, DeviceId, akkaunt ma'lumotlari yuborilmaydi; User-Agent umumiy (`TgDisk`).
 - Testlar: soxta HTTP (`HttpMessageHandler`) bilan versiya, hash mos kelmasligi, uzilgan yuklash, noto'g'ri javob.
 
-### 20 — Almashtirish (foydalanuvchi tasdig'i bilan)
+### 20 — ✅ Almashtirish (foydalanuvchi tasdig'i bilan; Windows'da sinash kerak)
+- Amalda: yuklab bo'lgach "Hozir o'rnatib qayta ishga tushiraymi?" so'raladi. `TgDisk.exe` o'zining nusxasini `%TEMP%\TgDiskUpdate-*` ga qo'yib `--apply-update <pid> <manba> <ilova-papka>` bilan ishga tushiradi va yopiladi; nusxa asosiy jarayon tugashini kutadi, `TgDisk.UpdateApplier` fayllarni `.old` zaxira bilan almashtiradi (xatoda orqaga qaytaradi, `TgDisk-data`ga tegmaydi) va yangi `TgDisk.exe` ni ishga tushiradi. `.old` fayllar keyingi ishga tushishda o'chiriladi.
+- Reja:
 - Kichik yordamchi jarayon: ilovani yopadi → `TgDisk.exe` ni zaxira (`.old`) bilan almashtiradi → qayta ishga tushiradi; xato bo'lsa orqaga qaytaradi.
 - `TgDisk-data`ga tegmaydi; ma'lumotlar sxemasi o'zgarsa `SchemaVersion` migratsiyasi (oldin zaxira nusxa).
 - Faqat Windows'da sinaladi → **birinchi Windows testidan keyin** (`docs/WINDOWS_TEST.md`).

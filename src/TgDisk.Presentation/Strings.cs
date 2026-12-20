@@ -29,10 +29,12 @@ public static class Strings
 
     public static string UpdateAvailable(string v) => T($"Yangi versiya: {v}", $"New version: {v}", $"Новая версия: {v}");
     public static string UpdateButton(string v) => T($"Yangilash ({v})", $"Update ({v})", $"Обновить ({v})");
-    public static string UpdateConfirm(string v, string url) => T($"TgDisk {v} versiyasini yuklab olib, SHA-256 ni tekshiraymi?\n\nIzohlar: {url}\n\nYuklangan fayl avtomatik o'rnatilmaydi — papka ochiladi va TgDisk.exe ni o'zingiz almashtirasiz (ma'lumotlar TgDisk-data'da saqlanadi).",
-        $"Download TgDisk {v} and verify its SHA-256?\n\nRelease notes: {url}\n\nIt will not be installed automatically — the folder opens and you replace TgDisk.exe yourself (your data stays in TgDisk-data).",
-        $"Скачать TgDisk {v} и проверить SHA-256?\n\nОписание: {url}\n\nАвтоматической установки нет — откроется папка, TgDisk.exe нужно заменить вручную (данные остаются в TgDisk-data).");
+    public static string UpdateConfirm(string v, string url) => T($"TgDisk {v} versiyasini yuklab olib, SHA-256 ni tekshiraymi?\n\nIzohlar: {url}\n\nYuklab bo'lgach o'rnatishni so'rayman (ma'lumotlar TgDisk-data'da saqlanadi).",
+        $"Download TgDisk {v} and verify its SHA-256?\n\nRelease notes: {url}\n\nAfter downloading I will ask whether to install it (your data stays in TgDisk-data).",
+        $"Скачать TgDisk {v} и проверить SHA-256?\n\nОписание: {url}\n\nПосле загрузки предложу установить (данные остаются в TgDisk-data).");
     public static string UpdateDownloading(string v) => T($"{v} yuklanmoqda…", $"Downloading {v}…", $"Загрузка {v}…");
+    public static string UpdateInstallNow(string v) => T($"TgDisk {v} yuklandi va tekshirildi. Hozir o'rnatib, dasturni qayta ishga tushiraymi? (Ma'lumotlaringiz saqlanadi; yuklanmagan fayllar chiqishda sinxronlanadi.)", $"TgDisk {v} is downloaded and verified. Install now and restart? (Your data is kept; pending files are synced on exit.)", $"TgDisk {v} скачан и проверен. Установить сейчас и перезапустить? (Данные сохранятся; несинхронизированные файлы отправятся при выходе.)");
+    public static string UpdateInstallFailed(string m) => T($"Yangilanishni o'rnatib bo'lmadi: {m}\n\nEski versiya saqlanib qoldi.", $"Could not install the update: {m}\n\nThe old version is kept.", $"Не удалось установить обновление: {m}\n\nСтарая версия сохранена.");
     public static string UpdateDownloaded(string v, string dir) => T($"{v} yuklandi va hash tekshirildi: {dir}", $"{v} downloaded and verified: {dir}", $"{v} скачана и проверена: {dir}");
     public static string UpdateFailed(string why) => T($"Yangilanish xatosi: {why}", $"Update failed: {why}", $"Ошибка обновления: {why}");
     public static string LanguageLabel => T("Til", "Language", "Язык");
@@ -93,6 +95,15 @@ public static class Strings
     public static string TrayOpenDrive => T("Diskni ochish", "Open drive", "Открыть диск");
     public static string TraySync => T("Hozir sinxronlash", "Sync now", "Синхронизировать");
     public static string TrayQuit => T("Chiqish", "Quit", "Выход");
+    public static string DurHours(int h, int m) => T($"{h} soat {m} daq", $"{h} h {m} min", $"{h} ч {m} мин");
+    public static string DurMinutes(int m) => T($"{m} daq", $"{m} min", $"{m} мин");
+    public static string DurSeconds(int s) => T($"{s} soniya", $"{s} s", $"{s} с");
+    public static string UpHashing(string name, int pct) => T($"{name}: SHA-256 hisoblanmoqda {pct}%", $"{name}: computing SHA-256 {pct}%", $"{name}: вычисление SHA-256 {pct}%");
+    public static string UpProgress(string name, int pct, string done, string total, string speed, string? eta, int queued) =>
+        $"{name}: {pct}% ({done} / {total})" + (speed.Length > 0 ? $" · {speed}" : "")
+        + (eta is null ? T(" · vaqt hisoblanmoqda…", " · estimating…", " · оценка времени…") : T($" · taxminan {eta} qoldi", $" · about {eta} left", $" · осталось около {eta}"))
+        + (queued > 0 ? T($" · navbatda yana {queued} ta fayl", $" · {queued} more file(s) queued", $" · в очереди ещё файлов: {queued}") : "");
+    public static string UpShort(int pct, string? eta) => eta is null ? $"{pct}%" : $"{pct}% · ~{eta}";
     public static string Uploading(int n) => T($"{n} yuklanmoqda", $"{n} uploading", $"загружается: {n}");
 
     // AppController xabarlari
@@ -164,6 +175,13 @@ public static class Strings
     public static string EncCurrentPassword => T("Joriy parol", "Current password", "Текущий пароль");
     public static string EncNewPasswordLabel => T("Yangi parol (o'zgartirish uchun)", "New password (to change it)", "Новый пароль (для смены)");
     public static string EncShowKeyBtn => T("Tiklash kalitini ko'rsatish", "Show recovery key", "Показать ключ восстановления");
+    public static string EncDisableBtn => T("Shifrlashni o'chirish", "Turn off encryption", "Отключить шифрование");
+    public static string EncDisableConfirm => T("Shifrlash butunlay o'chiriladi: barcha shifrlangan fayllar ochiq holda qayta yuklanadi (katta fayllarda uzoq davom etadi), keyin kalit o'chiriladi. Davom etasizmi?", "Encryption will be turned off completely: all encrypted files are re-uploaded unencrypted (this can take long for big files), then the key is removed. Continue?", "Шифрование будет полностью отключено: все зашифрованные файлы загрузятся заново в открытом виде (для больших файлов это долго), затем ключ удалится. Продолжить?");
+    public static string EncDisabling(int done, int total) => T($"Ochiq holatga o'tkazilmoqda: {done}/{total}…", $"Converting to plain: {done}/{total}…", $"Преобразование в открытый вид: {done}/{total}…");
+    public static string EncDisabled => T("Shifrlash o'chirildi.", "Encryption is turned off.", "Шифрование отключено.");
+    public static string IndexKeyRequired => T("Indeks shifrlangan, bu foydalanuvchida kalit yo'q. «Shifrlash…» oynasida kalitni parol yoki tiklash kaliti bilan tiklang.", "The index is encrypted and this user has no key. In «Encryption…» restore it with the password or the recovery key.", "Индекс зашифрован, у этого пользователя нет ключа. В окне «Шифрование…» восстановите ключ паролем или ключом восстановления.");
+    public static string EncRecoveryLabel => T("Yoki tiklash kaliti (64 belgi):", "Or recovery key (64 characters):", "Или ключ восстановления (64 символа):");
+    public static string EncRecoveryBtn => T("Tiklash kaliti bilan tiklash", "Restore with recovery key", "Восстановить ключом");
     public static string EncChangeBtn => T("Parolni o'zgartirish", "Change password", "Сменить пароль");
     public static string EncKeyTitle => T("Tiklash kaliti — qog'ozga yozib, xavfsiz joyda saqlang:", "Recovery key — write it down and keep it safe:", "Ключ восстановления — запишите и храните в надёжном месте:");
     public static string MainNotice => T("Telegram zaxira nusxa xizmati emas — fayllarni faqat shu yerda saqlamang.", "Telegram is not a backup service — do not keep files only here.", "Telegram — не сервис резервного копирования: не храните файлы только здесь.");

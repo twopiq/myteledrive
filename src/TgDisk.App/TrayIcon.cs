@@ -10,13 +10,14 @@ internal sealed class TrayIcon : IDisposable
     private readonly NotifyIcon _icon;
     private readonly Func<AppState> _state;
     private readonly Func<int> _pending;
+    private readonly Func<string?> _progress;
     private Icon? _current;
 
     public event Action<TrayAction>? ActionInvoked;
 
-    public TrayIcon(Func<AppState> state, Func<int> pending)
+    public TrayIcon(Func<AppState> state, Func<int> pending, Func<string?>? progress = null)
     {
-        _state = state; _pending = pending;
+        _state = state; _pending = pending; _progress = progress ?? (() => null);
         _icon = new NotifyIcon { Visible = true, ContextMenuStrip = new ContextMenuStrip() };
         _icon.DoubleClick += (_, _) => ActionInvoked?.Invoke(TrayAction.OpenWindow);
         _icon.ContextMenuStrip.Opening += (_, _) => RebuildMenu();
@@ -26,7 +27,7 @@ internal sealed class TrayIcon : IDisposable
     public void Refresh()
     {
         var st = _state();
-        _icon.Text = TrayMenuModel.Tooltip(st, _pending());
+        _icon.Text = TrayMenuModel.Tooltip(st, _pending(), _progress());
         var icon = Render(st);
         _icon.Icon = icon;
         _current?.Dispose(); _current = icon;

@@ -87,14 +87,42 @@ public class DriveEngineTests
     }
 
     [Fact]
+    public async Task Overwrite_Shorter_AfterUpload_DoesNotKeepOldTail()
+    {
+        await using var e = await Env.CreateAsync(readAhead: 0);
+        var n = await e.PutAsync(@"\o.bin", RandomNumberGenerator.GetBytes(3000));
+        await e.Engine.PrepareWriteAsync(n.Id, true);
+        var shorter = RandomNumberGenerator.GetBytes(1000);
+        e.Engine.Write(n.Id, 0, shorter); await e.Engine.FlushAsync(n.Id);
+        Assert.Equal(1000, e.Meta.Get(n.Id)!.Size);
+        Assert.Equal(shorter, await e.ReadAllAsync(n.Id, 1000));
+        e.Engine.ClearCaches();
+        Assert.Equal(shorter, await e.ReadAllAsync(n.Id, 1000)); // Telegram'dagi versiya ham 1000 bayt
+    }
+
+    [Fact]
+    public async Task UploadedFile_IsReadFromLocalCopy_UntilCachesCleared()
+    {
+        await using var e = await Env.CreateAsync(readAhead: 0);
+        var data = RandomNumberGenerator.GetBytes((int)(3 * MiB));
+        var n = await e.PutAsync(@"\keep.bin", data);
+        int before = e.Tg.ReadBlockCalls;
+        Assert.Equal(data, await e.ReadAllAsync(n.Id, data.Length));
+        Assert.Equal(before, e.Tg.ReadBlockCalls); // Telegram'ga umuman bormadi: mahalliy nusxa saqlanib qolgan
+        e.Engine.ClearCaches();
+        Assert.Equal(data, await e.ReadAllAsync(n.Id, data.Length)); // yopilgandan keyin Telegram'dan
+        Assert.True(e.Tg.ReadBlockCalls > before);
+    }
+
+    [Fact]
     public async Task SecondRead_IsServedFromCache()
     {
         await using var e = await Env.CreateAsync(readAhead: 0);
         var data = RandomNumberGenerator.GetBytes((int)(3 * MiB));
-        var n = await e.PutAsync(@"\a.bin", data);
-        await e.ReadAllAsync(n.Id, n.Size);
+        var n = await e.PutAsync(@"\a.bin", data); e.Engine.ClearCaches(); // yuklangan faylning mahalliy nusxasi o'chadi: o'qish Telegram/kesh yo'lidan o'tadi
+        await e.ReadAllAsync(n.Id, n.Size / 2); // yarmi: to'liq ketma-ket o'qishda kesh avtomatik tozalanadi
         int calls = e.Tg.ReadBlockCalls;
-        await e.ReadAllAsync(n.Id, n.Size);
+        await e.ReadAllAsync(n.Id, n.Size / 2);
         Assert.Equal(calls, e.Tg.ReadBlockCalls);
         Assert.True(e.Cache.Hits > 0);
     }
@@ -104,7 +132,7 @@ public class DriveEngineTests
     {
         await using var e = await Env.CreateAsync(chunk: 4 * MiB, readAhead: 0);
         var data = RandomNumberGenerator.GetBytes((int)(8 * MiB));
-        var n = await e.PutAsync(@"\v.bin", data);
+        var n = await e.PutAsync(@"\v.bin", data); e.Engine.ClearCaches(); // yuklangan faylning mahalliy nusxasi o'chadi: o'qish Telegram/kesh yo'lidan o'tadi
         var buf = new byte[64 * 1024];
         int before = e.Tg.ReadBlockCalls;
         Assert.Equal(buf.Length, await e.Engine.ReadAsync(n.Id, 5 * MiB + 100, buf));
@@ -130,7 +158,7 @@ public class DriveEngineTests
     {
         await using var e = await Env.CreateAsync(chunk: 8 * MiB, readAhead: 4);
         var data = RandomNumberGenerator.GetBytes((int)(10 * MiB));
-        var n = await e.PutAsync(@"\s.bin", data);
+        var n = await e.PutAsync(@"\s.bin", data); e.Engine.ClearCaches(); // yuklangan faylning mahalliy nusxasi o'chadi: o'qish Telegram/kesh yo'lidan o'tadi
         var buf = new byte[256 * 1024];
         for (int i = 0; i < 4; i++) await e.Engine.ReadAsync(n.Id, i * buf.Length, buf);
         await e.Engine.DrainBackgroundAsync();
@@ -217,6 +245,7 @@ public class DriveEngineTests
     public async Task DeleteThenPurge_RemovesTelegramMessages()
     {
         await using var e = await Env.CreateAsync();
+        e.Engine.PurgeDelaySeconds = 3600; // avtomatik tozalash bu testda kutilmaydi
         await e.PutAsync(@"\gone.bin", RandomNumberGenerator.GetBytes((int)(3 * MiB)));
         Assert.Equal(2, CountMessages(e));
         e.Engine.Delete(@"\gone.bin");
@@ -225,6 +254,18 @@ public class DriveEngineTests
         await e.Engine.PurgeDeletedAsync();
         Assert.Equal(0, CountMessages(e));
         Assert.Empty(e.Meta.DeletedWithContent());
+    }
+
+    [Fact]
+    public async Task Delete_AutomaticallyRemovesTelegramMessagesInBackground()
+    {
+        await using var e = await Env.CreateAsync();
+        e.Engine.PurgeDelaySeconds = 0;
+        await e.PutAsync(@"\auto.bin", RandomNumberGenerator.GetBytes((int)(3 * MiB)));
+        Assert.Equal(2, CountMessages(e));
+        e.Engine.Delete(@"\auto.bin");
+        for (int i = 0; i < 100 && CountMessages(e) > 0; i++) await Task.Delay(50);
+        Assert.Equal(0, CountMessages(e));
     }
 
     [Fact]

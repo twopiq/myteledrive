@@ -33,6 +33,8 @@ public sealed class FakeTelegramGateway : ITelegramGateway
     public int FloodSeconds { get; set; } = 1;
     /// <summary>Keyingi N ta chaqiruv vaqtinchalik xato beradi.</summary>
     public int TransientNext { get; set; }
+    /// <summary>Test: har bir yuklash boshida kutiladi (uzoq yuklashni taqlid qilish). ct bekor qilinsa OperationCanceledException.</summary>
+    public Func<CancellationToken, Task>? UploadGate { get; set; }
     public int ReadBlockCalls { get; private set; }
     public int FileRefRefreshes { get; private set; }
 
@@ -105,7 +107,10 @@ public sealed class FakeTelegramGateway : ITelegramGateway
     public async Task<UploadedDoc> UploadStreamAsync(ChannelRef channel, Stream data, long? length, string fileName,
         string caption, IProgress<long>? progress, CancellationToken ct)
     {
-        RequireLogin(); Inject();
+        RequireLogin();
+        if (UploadGate is { } gate) await gate(ct);
+        try { Inject(); }
+        catch { await data.DisposeAsync(); throw; } // WTelegramClient kabi: xatodan keyin oqim yopiladi
         long max = IsPremium ? 4_194_304_000L : 2_097_152_000L;
         using var ms = new MemoryStream();
         var buf = new byte[512 * 1024]; int n;
@@ -164,6 +169,12 @@ public sealed class FakeTelegramGateway : ITelegramGateway
         RequireLogin(); Inject();
         lock (_gate) _messages[channel.Id].RemoveAll(m => ids.Contains(m.Id));
         return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlySet<int>> GetExistingMessageIdsAsync(ChannelRef channel, IReadOnlyList<int> ids, CancellationToken ct)
+    {
+        RequireLogin(); Inject();
+        lock (_gate) return Task.FromResult<IReadOnlySet<int>>(_messages[channel.Id].Where(m => ids.Contains(m.Id)).Select(m => m.Id).ToHashSet());
     }
 
     public Task PinAsync(ChannelRef channel, int messageId, CancellationToken ct)

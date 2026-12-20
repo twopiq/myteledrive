@@ -55,9 +55,10 @@ public sealed class DpapiVault : ISecretVault
         catch (Exception e) when (e is CryptographicException or JsonException or IOException) { return false; }
     }
 
-    public string? Get(string key) => _data.GetValueOrDefault(key);
-    public void Set(string key, string value) { Require(); _data[key] = value; Save(); }
-    public void Remove(string key) { Require(); if (_data.Remove(key)) Save(); }
+    public string? Get(string key) { lock (_gate) return _data.GetValueOrDefault(key); }
+    private readonly object _gate = new();
+    public void Set(string key, string value) { lock (_gate) { Require(); _data[key] = value; Save(); } }
+    public void Remove(string key) { lock (_gate) { Require(); if (_data.Remove(key)) Save(); } }
     public void Lock() { _data.Clear(); _open = false; }
 
     private void Require() { if (!_open) throw new InvalidOperationException("Vault ochilmagan."); }

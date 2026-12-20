@@ -46,8 +46,7 @@ public partial class MainWindow : Window
         BtnWinFspPage.Visibility = BtnWinFspMsi.Visibility = winfsp ? Visibility.Visible : Visibility.Collapsed;
         BtnRetry.Visibility = s is AppState.NeedsWinFsp or AppState.Error ? Visibility.Visible : Visibility.Collapsed;
         BtnLogin.Visibility = s == AppState.NeedsLogin ? Visibility.Visible : Visibility.Collapsed;
-        BtnDrive.IsEnabled = BtnSync.IsEnabled = BtnEnc.IsEnabled = s == AppState.Mounted;
-        if (s == AppState.Error && _c.KeyRequired) BtnEnc.IsEnabled = true; // kalitni tiklash uchun
+        BtnDrive.IsEnabled = BtnSync.IsEnabled = s == AppState.Mounted;
         BtnDrive.IsEnabled &= _c.HasDrive;
         BtnFm.Visibility = s == AppState.Mounted ? Visibility.Visible : Visibility.Collapsed;
         BtnManagerOnly.Visibility = s == AppState.NeedsWinFsp ? Visibility.Visible : Visibility.Collapsed;
@@ -120,5 +119,4 @@ public partial class MainWindow : Window
     private void OnFileManager(object sender, RoutedEventArgs e) => OpenFileManager();
     private async void OnManagerOnly(object sender, RoutedEventArgs e) { await _c.StartManagerOnlyAsync(); }
 
-    private void OnEncryption(object sender, RoutedEventArgs e) => new EncryptionWindow(_c) { Owner = this }.ShowDialog();
 }

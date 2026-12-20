@@ -211,7 +211,8 @@ public sealed class AppController : ObservableObject
             _engine.Exclude = new ExcludeMatcher(Config.ExcludePatterns);
             _engine.FolderChannels = Config.FolderChannels;
             _engine.ChannelTitlePrefix = Config.ControlChannelTitle;
-            if (master is not null) _engine.Crypto = new EngineCrypto(master, _vault!.Get(KeyEncryptNew) != "0");
+            // Shifrlash UI vaqtincha olib tashlangan: yangi fayllar shifrlanmaydi; avval shifrlangan fayllar (kalit vault'da bo'lsa) o'qilaveradi.
+            if (master is not null) _engine.Crypto = new EngineCrypto(master, false);
             _sync = new IndexSync(_meta, _gateway, channel, Config.DeviceId, new FloodPolicy())
             {
                 Protector = master is null ? null : new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master)),

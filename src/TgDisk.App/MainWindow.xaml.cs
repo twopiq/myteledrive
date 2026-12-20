@@ -47,6 +47,7 @@ public partial class MainWindow : Window
         BtnRetry.Visibility = s is AppState.NeedsWinFsp or AppState.Error ? Visibility.Visible : Visibility.Collapsed;
         BtnLogin.Visibility = s == AppState.NeedsLogin ? Visibility.Visible : Visibility.Collapsed;
         BtnDrive.IsEnabled = BtnSync.IsEnabled = BtnEnc.IsEnabled = s == AppState.Mounted;
+        if (s == AppState.Error && _c.KeyRequired) BtnEnc.IsEnabled = true; // kalitni tiklash uchun
         BtnDrive.IsEnabled &= _c.HasDrive;
         BtnFm.Visibility = s == AppState.Mounted ? Visibility.Visible : Visibility.Collapsed;
         BtnManagerOnly.Visibility = s == AppState.NeedsWinFsp ? Visibility.Visible : Visibility.Collapsed;

@@ -104,6 +104,9 @@ public sealed class AppController : ObservableObject
     /// <summary>Holat haqida foydalanuvchiga ko'rsatiladigan izoh (xato matni va h.k.).</summary>
     public string? Message { get => _message; private set => SetProperty(ref _message, value); }
 
+    /// <summary>Indeks shifrlangan, lekin bu qurilma/foydalanuvchida kalit yo'q: foydalanuvchi kalitni tiklashi kerak (Shifrlash... oynasi ochiq bo'lishi kerak).</summary>
+    public bool KeyRequired { get; private set; }
+
     public int PendingUploads => _engine?.PendingUploads ?? 0;
     /// <summary>Joriy yuklash: foiz/tezlik/qolgan vaqt (yo'q bo'lsa null). UI taymer bilan so'raydi.</summary>
     public TgDisk.Engine.UploadProgressInfo? UploadProgress => _engine?.UploadProgress;
@@ -440,16 +443,53 @@ public sealed class AppController : ObservableObject
     /// <summary>Yangi qurilmada: kanaldagi kalit bundle'ini parol bilan ochadi va shifrlashni shu qurilmada yoqadi. Parol noto'g'ri yoki bundle yo'q bo'lsa false.</summary>
     public async Task<bool> RestoreKeyFromChannelAsync(string password, CancellationToken ct = default)
     {
-        if (_sync is null || _vault is null) return false;
-        var bundle = await _sync.FetchKeyBundleAsync(ct).ConfigureAwait(false);
+        if (_vault is null || string.IsNullOrEmpty(password)) return false;
+        KeyBundle? bundle;
+        if (_sync is not null) bundle = await _sync.FetchKeyBundleAsync(ct).ConfigureAwait(false);
+        else if (_gateway is not null) // diskni ulash indeks kaliti yo'qligi sababli to'xtagan: vaqtinchalik indeks bilan kanaldan bundle'ni olamiz
+        {
+            var channel = await _gateway.EnsureChannelAsync(Config.ControlChannelTitle, ct).ConfigureAwait(false);
+            var tmp = Path.Combine(Path.GetTempPath(), "tgdisk-keyfetch-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                using var tmpMeta = new MetadataStore(tmp, Guid.NewGuid());
+                bundle = await new IndexSync(tmpMeta, _gateway, channel, Guid.NewGuid(), new FloodPolicy()).FetchKeyBundleAsync(ct).ConfigureAwait(false);
+            }
+            finally { try { Directory.Delete(tmp, true); } catch (IOException) { } }
+        }
+        else return false;
         if (bundle is null) return false;
         byte[] master;
-        try { master = bundle.Unwrap(password); }
+        try { master = await Task.Run(() => bundle.Unwrap(password), ct).ConfigureAwait(false); }
         catch (System.Security.Cryptography.CryptographicException) { return false; }
         _vault.Set(KeyBundleName, bundle.ToJson());
         ApplyMasterKey(master, true);
         Message = null;
+        await RetryIfKeyWasRequiredAsync(ct).ConfigureAwait(false);
         return true;
+    }
+
+    /// <summary>Tiklash kaliti (64 belgi) + yangi parol bilan shifrlashni shu qurilmada tiklaydi (parol/kanal bundle'i bo'lmaganda ham ishlaydi).</summary>
+    public async Task<bool> RestoreFromRecoveryKeyAsync(string recoveryKey, string newPassword, CancellationToken ct = default)
+    {
+        bool wasRequired = KeyRequired;
+        if (!await Task.Run(() => RestoreFromRecoveryKey(recoveryKey, newPassword), ct).ConfigureAwait(false)) return false;
+        await RetryIfKeyWasRequiredAsync(ct).ConfigureAwait(false);
+        if (wasRequired && State != AppState.Mounted)
+        {
+            // kalit mahalliy indeksni ocholmadi (noto'g'ri kalit): vault'ni qayta urinish mumkin bo'lishi uchun tozalaymiz
+            _vault!.Remove(KeyMaster); _vault.Remove(KeyBundleName); _vault.Remove(KeyEncryptNew);
+            KeyRequired = true; Message = Strings.IndexKeyRequired;
+            return false;
+        }
+        return true;
+    }
+
+    private async Task RetryIfKeyWasRequiredAsync(CancellationToken ct)
+    {
+        if (!KeyRequired || State != AppState.Error) return;
+        KeyRequired = false;
+        await RetryAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>Xavfsiz uzish: avval kutayotgan yuklashlar, keyin disk, keyin sessiya.</summary>
@@ -517,6 +557,8 @@ public sealed class AppController : ObservableObject
 
     private void Fail(Exception e)
     {
+        KeyRequired = e is InvalidDataException && e.Message.Contains("kalit", StringComparison.OrdinalIgnoreCase);
+        if (KeyRequired) { Message = Strings.IndexKeyRequired; _log("Xato: indeks shifrlangan, kalit yo'q — Shifrlash... oynasida kalitni tiklang."); State = AppState.Error; return; }
         Message = LogRedactor.Redact(e.Message);
         _log($"Xato: {e.GetType().Name}: {Message}");
         State = AppState.Error;

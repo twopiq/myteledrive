@@ -38,6 +38,36 @@ public class EncryptionControllerTests
     }
 
     [Fact]
+    public async Task EncryptedLocalIndex_WithoutKey_CanBeRestoredByRecoveryKey()
+    {
+        var (sb, c) = await MountedAsync();
+        using var _ = sb;
+        var rk = c.EnableEncryption("parol-1");
+        var n = c.Engine!.CreateFile(@"\a.txt");
+        await c.Engine.PrepareWriteAsync(n.Id, true); c.Engine.Write(n.Id, 0, new byte[100]); await c.Engine.FlushAsync(n.Id);
+        await c.StopAsync();
+
+        // boshqa Windows foydalanuvchisi / qayta kirish: vault yangi, lekin mahalliy indeks shifrlangan
+        var v = sb.Env.OpenMachineVault()!;
+        v.Remove("master_key"); v.Remove("key_bundle"); v.Remove("encrypt_new");
+
+        var c2 = sb.Controller();
+        c2.KdfParams = new Argon2Params(1024, 1, 1);
+        await c2.InitializeAsync();
+        Assert.Equal(AppState.Error, c2.State);
+        Assert.True(c2.KeyRequired);
+
+        var wrong = KeyBundle.ExportRecoveryKey(new byte[32]);
+        Assert.False(await c2.RestoreFromRecoveryKeyAsync(wrong, "yangi-parol-1"));
+        Assert.True(c2.KeyRequired);
+        Assert.False(c2.EncryptionEnabled); // noto'g'ri kalit saqlanib qolmadi
+
+        Assert.True(await c2.RestoreFromRecoveryKeyAsync(rk, "yangi-parol-1"));
+        Assert.Equal(AppState.Mounted, c2.State);
+        Assert.NotNull(c2.Engine!.Stat(@"\a.txt"));
+    }
+
+    [Fact]
     public async Task DisableEncryption_ConvertsFilesToPlain_RemovesKey_AndSurvivesRestart()
     {
         var (sb, c) = await MountedAsync();

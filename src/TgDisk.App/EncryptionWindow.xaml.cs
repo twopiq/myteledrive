@@ -19,6 +19,7 @@ public partial class EncryptionWindow : Window
         bool on = _c.EncryptionEnabled;
         Status.Text = on ? Strings.EncOn : Strings.EncOff;
         EnablePanel.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        NewKeyPanel.Visibility = _c.KeyRequired ? Visibility.Collapsed : Visibility.Visible; // indeks allaqachon shifrlangan: yangi kalit yaratish xavfli — faqat tiklash
         ManagePanel.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         if (on) ChkNew.IsChecked = _c.EncryptNewFiles;
     }
@@ -57,6 +58,19 @@ public partial class EncryptionWindow : Window
         }
         catch (Exception ex) { Say(ex.Message, true); }
         finally { BtnRestore.IsEnabled = true; }
+    }
+
+    private async void OnRecovery(object sender, RoutedEventArgs e)
+    {
+        if (PwRecNew.Password.Length < 8) { Say(Strings.EncPasswordShort, true); return; }
+        BtnRecovery.IsEnabled = false;
+        try
+        {
+            if (await _c.RestoreFromRecoveryKeyAsync(TxtRecovery.Text.Trim(), PwRecNew.Password)) { TxtRecovery.Clear(); PwRecNew.Clear(); Refresh(); Say(Strings.EncKeyRestored); }
+            else Say(Strings.EncRestoreFailed, true);
+        }
+        catch (Exception ex) { Say(ex.Message, true); }
+        finally { BtnRecovery.IsEnabled = true; }
     }
 
     private void OnToggleNew(object sender, RoutedEventArgs e) => _c.SetEncryptNewFiles(ChkNew.IsChecked == true);

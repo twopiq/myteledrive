@@ -45,6 +45,11 @@ jobs:
         run: Remove-Item (Join-Path $env:RUNNER_TEMP 'sign.pfx') -Force -ErrorAction SilentlyContinue
       - name: Release
         shell: pwsh
-        run: gh release create '${{ github.ref_name }}' (Get-ChildItem artifacts/*.zip) artifacts/SHA256SUMS.txt --generate-notes --title '${{ github.ref_name }}'
+        run: |
+          $files = @((Get-ChildItem artifacts/*.zip).FullName) + (Resolve-Path artifacts/SHA256SUMS.txt).Path
+          gh release view '${{ github.ref_name }}' *> $null
+          if ($LASTEXITCODE -eq 0) { gh release upload '${{ github.ref_name }}' $files --clobber }   # release GitHub saytidan oldindan yaratilgan bo'lsa — fayllar qo'shiladi
+          else { gh release create '${{ github.ref_name }}' $files --generate-notes --title '${{ github.ref_name }}' }
+          if ($LASTEXITCODE -ne 0) { throw 'gh release muvaffaqiyatsiz.' }
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

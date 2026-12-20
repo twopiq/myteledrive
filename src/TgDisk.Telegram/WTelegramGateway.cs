@@ -169,8 +169,9 @@ public sealed class WTelegramGateway : ITelegramGateway
             {
                 try
                 {
-                    var input = new InputDocumentFileLocation
-                    { id = loc.DocumentId, access_hash = loc.AccessHash, file_reference = loc.FileReference, thumb_size = "" };
+                    InputFileLocationBase input = loc.PhotoSize is { } ps
+                        ? new InputPhotoFileLocation { id = loc.DocumentId, access_hash = loc.AccessHash, file_reference = loc.FileReference, thumb_size = ps }
+                        : new InputDocumentFileLocation { id = loc.DocumentId, access_hash = loc.AccessHash, file_reference = loc.FileReference, thumb_size = "" };
                     // MUHIM: Telegram limit 4096 ga karrali bo'lishini talab qiladi (aks holda LIMIT_INVALID). Oxirgi (to'liq bo'lmagan) blok va kichik
                     // fayllar (masalan indeks, 2.6 KB) uchun ham har doim to'liq 1 MiB so'raymiz; server fayl oxirigacha qaytaradi.
                     var res = await _client.Upload_GetFile(input, offset, RequestLimit).ConfigureAwait(false);
@@ -195,6 +196,8 @@ public sealed class WTelegramGateway : ITelegramGateway
         var msgs = await _client.Channels_GetMessages(InChannel(loc.Channel), loc.MessageId).ConfigureAwait(false);
         var m = msgs.Messages.OfType<Message>().FirstOrDefault()
             ?? throw new FileNotFoundException("Xabar o'chirilgan.");
+        if (m.media is MessageMediaPhoto { photo: Photo ph } && PickPhotoSize(ph) is { } pz)
+            return ToPhotoLoc(ph, pz, loc.Channel, m.id);
         var doc = (m.media as MessageMediaDocument)?.document as Document
             ?? throw new FileNotFoundException("Xabarda hujjat yo'q.");
         return ToLoc(doc, loc.Channel, m.id);
@@ -218,7 +221,10 @@ public sealed class WTelegramGateway : ITelegramGateway
             {
                 var doc = (m.media as MessageMediaDocument)?.document as Document;
                 var name = doc?.attributes.OfType<DocumentAttributeFilename>().FirstOrDefault()?.file_name;
-                yield return new ChannelMessage(m.id, m.Date, m.message, doc is null ? null : ToLoc(doc, ch, m.id), name);
+                DocLocation? loc = doc is null ? null : ToLoc(doc, ch, m.id);
+                if (doc is null && m.media is MessageMediaPhoto { photo: Photo ph } && PickPhotoSize(ph) is { } pz)
+                { loc = ToPhotoLoc(ph, pz, ch, m.id); name = $"photo_{m.id}.jpg"; } // forward qilingan rasm
+                yield return new ChannelMessage(m.id, m.Date, m.message, loc, name);
             }
             offsetId = batch.Min(m => m.id);
             if (batch.Count < 100) yield break;
@@ -275,6 +281,26 @@ public sealed class WTelegramGateway : ITelegramGateway
     // ---------- yordamchilar ----------
     private InputPeerChannel Peer(ChannelRef c) => new(c.Id, c.AccessHash);
     private static InputChannel InChannel(ChannelRef c) => new(c.Id, c.AccessHash);
+
+    /// <summary>Rasmning eng katta yuklab olinadigan o'lchami (turi va bayt hajmi). Faqat kichik "stripped" ko'rinishi bo'lsa null.</summary>
+    internal static (string Type, long Size)? PickPhotoSize(Photo p)
+    {
+        (string, long)? best = null;
+        foreach (var s in p.sizes ?? [])
+        {
+            (string, long)? c = s switch
+            {
+                PhotoSizeProgressive pp when pp.sizes is { Length: > 0 } => (pp.type, pp.sizes[^1]),
+                PhotoSize ps => (ps.type, ps.size),
+                _ => null, // PhotoCachedSize/PhotoStrippedSize — yuklab olinmaydi
+            };
+            if (c is { } cc && cc.Item2 > 0 && (best is null || cc.Item2 > best.Value.Item2)) best = c;
+        }
+        return best;
+    }
+
+    private static DocLocation ToPhotoLoc(Photo p, (string Type, long Size) sz, ChannelRef ch, int msgId) =>
+        new(p.id, p.access_hash, p.file_reference, p.dc_id, sz.Size, ch, msgId, sz.Type);
 
     private static DocLocation ToLoc(Document d, ChannelRef ch, int msgId) =>
         new(d.id, d.access_hash, d.file_reference, d.dc_id, d.size, ch, msgId);

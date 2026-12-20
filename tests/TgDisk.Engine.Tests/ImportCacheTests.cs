@@ -26,6 +26,22 @@ public class ImportCacheTests
     }
 
     [Fact]
+    public async Task Foreign_photo_in_channel_appears_on_disk_as_jpg_and_is_readable_after_restart()
+    {
+        await using var e = await Env.CreateAsync();
+        var data = RandomNumberGenerator.GetBytes(1_500_000);
+        int msg = e.Tg.AddForeignPhoto(e.Ch, data);
+        Assert.Equal(1, await e.Engine.ImportForeignAsync());
+        var node = e.Engine.Stat($@"\Telegram\photo_{msg}.jpg")!;
+        Assert.Equal(data.Length, node.Size);
+        Assert.Equal(data, await e.ReadAllAsync(node.Id, data.Length));
+        e.Engine.ClearCaches();
+        await e.Engine.DisposeAsync(); await Env.CreateAsync(reuse: e);          // qayta ishga tushish: ma'lumot indeksdan (rasm turi saqlangan)
+        Assert.Equal(data, await e.ReadAllAsync(node.Id, data.Length));
+        Assert.Equal(0, await e.Engine.ImportForeignAsync());                    // takror qo'shilmaydi
+    }
+
+    [Fact]
     public async Task Own_chunks_and_index_messages_are_not_imported()
     {
         await using var e = await Env.CreateAsync();

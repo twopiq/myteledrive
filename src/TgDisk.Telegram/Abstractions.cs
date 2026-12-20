@@ -9,7 +9,9 @@ public sealed record ChannelRef(long Id, long AccessHash, string Title);
 
 /// <summary>Hujjatni o'qish uchun kerakli ma'lumot. MessageId/Channel — file_reference eskirganda xabarni qayta olish uchun.</summary>
 public sealed record DocLocation(long DocumentId, long AccessHash, byte[] FileReference, int DcId, long Size,
-    ChannelRef Channel, int MessageId);
+    ChannelRef Channel, int MessageId,
+    /// <summary>null — hujjat; berilsa — rasm (InputPhotoFileLocation) va uning o'lcham turi.</summary>
+    string? PhotoSize = null);
 
 public sealed record UploadedDoc(ChannelRef Channel, int MessageId, DocLocation Location, long Size);
 

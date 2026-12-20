@@ -107,7 +107,7 @@ public sealed class DriveEngine : IAsyncDisposable
             if (_meta.ExistsIncludingDeleted(id)) continue;
             var folder = _meta.EnsureFolderWithId(ImportFolderId, Node.RootId, ImportFolderName);
             string name = SanitizeName(m.FileName) ?? $"telegram_{m.Id}";
-            var chunk = new Chunk(0, 0, d.Size, d.Channel.Id, m.Id, d.DocumentId, d.AccessHash, d.FileReference, d.DcId);
+            var chunk = new Chunk(0, 0, d.Size, d.Channel.Id, m.Id, d.DocumentId, d.AccessHash, d.FileReference, d.DcId, d.PhotoSize);
             var ver = new FileVersion(1, "", false, null, [chunk]);
             if (_meta.ImportFile(id, folder.Id, name, d.Size, m.Date, ver) is not null) { added++; _channels[d.Channel.Id] = d.Channel; }
         }
@@ -415,7 +415,7 @@ public sealed class DriveEngine : IAsyncDisposable
         {
             await Task.Yield();
             var ch = await ResolveChannelAsync(chunk.ChannelId).ConfigureAwait(false);
-            var loc = new DocLocation(chunk.DocumentId, chunk.AccessHash, chunk.FileReference, chunk.DcId, stored, ch, chunk.MessageId);
+            var loc = new DocLocation(chunk.DocumentId, chunk.AccessHash, chunk.FileReference, chunk.DcId, stored, ch, chunk.MessageId, chunk.PhotoSize);
             var buf = new byte[blockLen];
             // Windows .exe ni ochganda sahifa o'qishlari xatoni kechirmaydi ("fayl tizimi tanilmadi"): vaqtinchalik xatolarda qayta uramiz
             for (int attempt = 1; ; attempt++)

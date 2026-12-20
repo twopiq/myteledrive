@@ -4,7 +4,9 @@ public enum NodeKind { File = 0, Folder = 1 }
 
 public sealed record Chunk(
     int Index, long Offset, long Length, long ChannelId, int MessageId,
-    long DocumentId, long AccessHash, byte[] FileReference, int DcId);
+    long DocumentId, long AccessHash, byte[] FileReference, int DcId,
+    /// <summary>null — oddiy hujjat. Berilsa — Telegram RASMI (xabarda MessageMediaPhoto) va bu uning yuklab olinadigan o'lcham turi ("y", "x" ...).</summary>
+    string? PhotoSize = null);
 
 public sealed record FileVersion(
     int Version, string Sha256, bool Encrypted, byte[]? WrappedFileKey,

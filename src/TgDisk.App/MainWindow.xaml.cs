@@ -89,7 +89,12 @@ public partial class MainWindow : Window
         BtnUpdate.IsEnabled = false;
         try
         {
-            if (await _c.DownloadUpdateAsync() is { } dir) Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
+            if (await _c.DownloadUpdateAsync() is { } dir)
+            {
+                if (MessageBox.Show(this, Strings.UpdateInstallNow(up.Version.ToString()), "TgDisk", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes
+                    && UpdateHelper.Launch(dir)) { _quit(); return; } // dastur yopiladi, yordamchi almashtirib qayta ishga tushiradi
+                Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
+            }
         }
         finally { BtnUpdate.IsEnabled = true; Update(); }
     }

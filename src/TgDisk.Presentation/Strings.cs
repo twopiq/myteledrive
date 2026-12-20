@@ -29,10 +29,12 @@ public static class Strings
 
     public static string UpdateAvailable(string v) => T($"Yangi versiya: {v}", $"New version: {v}", $"Новая версия: {v}");
     public static string UpdateButton(string v) => T($"Yangilash ({v})", $"Update ({v})", $"Обновить ({v})");
-    public static string UpdateConfirm(string v, string url) => T($"TgDisk {v} versiyasini yuklab olib, SHA-256 ni tekshiraymi?\n\nIzohlar: {url}\n\nYuklangan fayl avtomatik o'rnatilmaydi — papka ochiladi va TgDisk.exe ni o'zingiz almashtirasiz (ma'lumotlar TgDisk-data'da saqlanadi).",
-        $"Download TgDisk {v} and verify its SHA-256?\n\nRelease notes: {url}\n\nIt will not be installed automatically — the folder opens and you replace TgDisk.exe yourself (your data stays in TgDisk-data).",
-        $"Скачать TgDisk {v} и проверить SHA-256?\n\nОписание: {url}\n\nАвтоматической установки нет — откроется папка, TgDisk.exe нужно заменить вручную (данные остаются в TgDisk-data).");
+    public static string UpdateConfirm(string v, string url) => T($"TgDisk {v} versiyasini yuklab olib, SHA-256 ni tekshiraymi?\n\nIzohlar: {url}\n\nYuklab bo'lgach o'rnatishni so'rayman (ma'lumotlar TgDisk-data'da saqlanadi).",
+        $"Download TgDisk {v} and verify its SHA-256?\n\nRelease notes: {url}\n\nAfter downloading I will ask whether to install it (your data stays in TgDisk-data).",
+        $"Скачать TgDisk {v} и проверить SHA-256?\n\nОписание: {url}\n\nПосле загрузки предложу установить (данные остаются в TgDisk-data).");
     public static string UpdateDownloading(string v) => T($"{v} yuklanmoqda…", $"Downloading {v}…", $"Загрузка {v}…");
+    public static string UpdateInstallNow(string v) => T($"TgDisk {v} yuklandi va tekshirildi. Hozir o'rnatib, dasturni qayta ishga tushiraymi? (Ma'lumotlaringiz saqlanadi; yuklanmagan fayllar chiqishda sinxronlanadi.)", $"TgDisk {v} is downloaded and verified. Install now and restart? (Your data is kept; pending files are synced on exit.)", $"TgDisk {v} скачан и проверен. Установить сейчас и перезапустить? (Данные сохранятся; несинхронизированные файлы отправятся при выходе.)");
+    public static string UpdateInstallFailed(string m) => T($"Yangilanishni o'rnatib bo'lmadi: {m}\n\nEski versiya saqlanib qoldi.", $"Could not install the update: {m}\n\nThe old version is kept.", $"Не удалось установить обновление: {m}\n\nСтарая версия сохранена.");
     public static string UpdateDownloaded(string v, string dir) => T($"{v} yuklandi va hash tekshirildi: {dir}", $"{v} downloaded and verified: {dir}", $"{v} скачана и проверена: {dir}");
     public static string UpdateFailed(string why) => T($"Yangilanish xatosi: {why}", $"Update failed: {why}", $"Ошибка обновления: {why}");
     public static string LanguageLabel => T("Til", "Language", "Язык");

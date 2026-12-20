@@ -18,6 +18,8 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // Yordamchi rejim: `TgDisk.exe --apply-update <pid> <manba-papka> <ilova-papka>` (vaqtinchalik nusxadan ishga tushadi)
+        if (e.Args.Length == 4 && e.Args[0] == "--apply-update") { await UpdateHelper.RunAsync(e.Args[1], e.Args[2], e.Args[3]); Shutdown(0); return; }
         try { await StartAsync(); }
         catch (Exception ex)
         {
@@ -31,6 +33,7 @@ public partial class App : Application
         var paths = ResolvePaths();
         if (paths is null) { Shutdown(0); return; }
 
+        try { TgDisk.Updates.UpdateApplier.CleanupBackups(AppContext.BaseDirectory); } catch (Exception) { } // oldingi yangilanishdan qolgan .old fayllar
         _single = new SingleInstance(paths.Root);
         var signalName = $"Global\\TgDisk-show-{_single.Id}";
         if (!_single.IsFirst)

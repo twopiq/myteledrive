@@ -143,6 +143,21 @@ public class DpapiVaultAndSessionTests : IDisposable
     }
 
     [Fact]
+    public void LegacyUserBoundVault_IsOpened_AndMigratedToMachineScope()
+    {
+        var v = new DpapiVault(P, Xor, Xor); v.Create(); v.Set("k", "v");
+        var raw = File.ReadAllBytes(P);
+        System.Text.Encoding.ASCII.GetBytes("TGD1").CopyTo(raw, 0); // eski format (CurrentUser) deb belgilaymiz
+        File.WriteAllBytes(P, raw);
+        Assert.Equal(VaultMode.MachineBound, VaultDetector.Detect(P));
+        var v2 = new DpapiVault(P, Xor, Xor);
+        Assert.True(v2.TryOpen());
+        Assert.Equal("v", v2.Get("k"));
+        Assert.Equal("TGD2", System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(P), 0, 4)); // yangi formatga ko'chirildi
+        Assert.Equal("v", ((Func<string?>)(() => { var v3 = new DpapiVault(P, Xor, Xor); v3.TryOpen(); return v3.Get("k"); }))());
+    }
+
+    [Fact]
     public void OtherMachine_CannotOpen()
     {
         var v = new DpapiVault(P, Xor, Xor); v.Create(); v.Set("k", "v");

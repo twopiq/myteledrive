@@ -11,7 +11,7 @@ public sealed record AppConfig
     public string DriveLetter { get; init; } = "T:";
     public int ChunkSizeMiB { get; init; } = 512;
     /// <summary>Bir vaqtda yuboriladigan 512 KiB qismlar soni (IDM'dagi "ulanishlar" kabi). 1..10; Telegram FLOOD_WAIT bersa, kamaytiring.</summary>
-    public int ParallelTransfers { get; init; } = 8;
+    public int ParallelTransfers { get; init; } = 10;
     /// <summary>Telegram'ga yuklanmaydigan fayl nomlari (glob: * va ?). Vaqtinchalik fayllar (Office, brauzer, tizim) shu yerda.</summary>
     public string[] ExcludePatterns { get; init; } =
         ["~$*", "*.tmp", ".~lock.*", "*.crdownload", "*.swp", "Thumbs.db", "desktop.ini", ".DS_Store"];
@@ -47,7 +47,7 @@ public sealed record AppConfig
     {
         DriveLetter = Drive.IsMatch(DriveLetter ?? "") ? DriveLetter!.ToUpperInvariant() : "T:",
         ChunkSizeMiB = Math.Clamp(ChunkSizeMiB, 256, 3900),
-        ParallelTransfers = Math.Clamp(ParallelTransfers, 1, 10),
+        ParallelTransfers = Math.Clamp(ParallelTransfers, 1, 16),
         ExcludePatterns = (ExcludePatterns ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).ToArray(),
         CacheMaxGiB = Math.Clamp(CacheMaxGiB, 0, 1024),
         ReadAheadMiB = Math.Clamp(ReadAheadMiB, 0, 64),

@@ -636,6 +636,7 @@ public sealed class DriveEngine : IAsyncDisposable
         _progress.StartUploading();
 
         int version = (old?.Version ?? 0) + 1;
+        var totalSw = System.Diagnostics.Stopwatch.StartNew();
         var crypto = Crypto;
         bool enc = crypto is { EncryptNew: true };
         byte[]? prefix = null, fileKey = null;
@@ -688,6 +689,7 @@ public sealed class DriveEngine : IAsyncDisposable
             throw;
         }
         finally { if (fileKey is not null) CryptographicOperations.ZeroMemory(fileKey); }
+        Log?.Invoke($"Yuklash tugadi: {node.Name}, {size / 1048576.0:F0} MiB, {totalSw.Elapsed.TotalSeconds:F1} s, o'rtacha {size / 1048576.0 / Math.Max(totalSw.Elapsed.TotalSeconds, 0.001):F2} MiB/s");
         try { _meta.SetContent(node.Id, new FileVersion(version, enc ? "" : sha, enc, null, chunks, prefix), size); }
         catch (FileNotFoundException)
         {

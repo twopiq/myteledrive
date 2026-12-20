@@ -22,6 +22,8 @@ public sealed record AppConfig
     /// <summary>Telegram kanalida qo'lda o'chirilgan fayl diskdan ham olib tashlansin (sinxronlashda tekshiriladi).</summary>
     public bool RemoveDeletedFromTelegram { get; init; } = true;
     public int CacheMaxGiB { get; init; } = 2;
+    /// <summary>Yuklab bo'lingan fayllarning mahalliy nusxalari (dastur yopilguncha saqlanadi) uchun jami chegara, GiB. 0 — saqlanmaydi.</summary>
+    public int RetainedCacheMaxGiB { get; init; } = 20;
     public int ReadAheadMiB { get; init; } = 8;
     public int FlushDelaySeconds { get; init; } = 5;
     public string Language { get; init; } = "uz";
@@ -50,6 +52,7 @@ public sealed record AppConfig
         ParallelTransfers = Math.Clamp(ParallelTransfers, 1, 16),
         ExcludePatterns = (ExcludePatterns ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).ToArray(),
         CacheMaxGiB = Math.Clamp(CacheMaxGiB, 0, 1024),
+        RetainedCacheMaxGiB = Math.Clamp(RetainedCacheMaxGiB, 0, 4096),
         ReadAheadMiB = Math.Clamp(ReadAheadMiB, 0, 64),
         FlushDelaySeconds = Math.Clamp(FlushDelaySeconds, 0, 3600),
         TotalSizeGiB = Math.Clamp(TotalSizeGiB, 1, 1 << 20),

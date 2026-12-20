@@ -13,7 +13,9 @@ public sealed record EngineOptions(
     int ReadAheadBlocks = 8,
     int SequentialThreshold = 3,
     /// <summary>Fayl boshidan oxirigacha ketma-ket to'liq o'qilgach (masalan, nusxalash tugagach) uning keshdagi bloklarini o'chiradi.</summary>
-    bool EvictCacheAfterFullRead = true);
+    bool EvictCacheAfterFullRead = true,
+    /// <summary>Yuklab bo'lingan fayllarning mahalliy nusxalari (kesh) jami hajmi chegarasi; oshsa eng uzoq ishlatilmaganlari o'chadi.</summary>
+    long RetainMaxBytes = long.MaxValue);
 
 /// <summary>
 /// Virtual disk dvigateli: metadata + Telegram + kesh. Mount qatlami (WinFsp va h.k.) faqat shu sinfni chaqiradi.
@@ -56,6 +58,8 @@ public sealed class DriveEngine : IAsyncDisposable
     private readonly ConcurrentDictionary<Guid, Staging> _staging = new();
     /// <summary>Yuklab bo'lingan fayllarning mahalliy nusxasi (kesh): dastur yopilguncha saqlanadi va o'qishlar shundan beriladi. Qiymat — versiya.</summary>
     private readonly ConcurrentDictionary<Guid, int> _retained = new();
+    private readonly ConcurrentDictionary<Guid, long> _retainedUsed = new(); // oxirgi foydalanish (tick) — LRU uchun
+    private long _useTick;
     private readonly ConcurrentDictionary<(long Doc, long Block), Task<byte[]>> _inflight = new();
     private readonly ConcurrentDictionary<Guid, (long NextOffset, int Streak)> _seq = new();
     private readonly ConcurrentBag<Task> _background = new();
@@ -307,6 +311,7 @@ public sealed class DriveEngine : IAsyncDisposable
 
         if (_retained.TryGetValue(nodeId, out var rv) && rv == ver.Version) // yuklab bo'lingan fayl mahalliy nusxadan o'qiladi (Telegram'ga bormaymiz)
         {
+            _retainedUsed[nodeId] = Interlocked.Increment(ref _useTick);
             try
             {
                 using var h = File.OpenHandle(StagingPath(nodeId), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -530,11 +535,40 @@ public sealed class DriveEngine : IAsyncDisposable
         if (cur is null || cur.Encrypted || cur.Chunks.Count == 0) { DropStaging(id); return; } // shifrlangan faylning ochiq nusxasi diskda qolmaydi
         if (_staging.TryRemove(id, out var st)) st.Fs.Dispose();
         _retained[id] = cur.Version;
+        _retainedUsed[id] = Interlocked.Increment(ref _useTick);
+        TrimRetained();
+    }
+
+    /// <summary>Saqlangan nusxalar jami hajmi <see cref="EngineOptions.RetainMaxBytes"/> dan oshsa, eng uzoq ishlatilmaganlarini o'chiradi (Telegram'da fayl baribir bor).</summary>
+    private void TrimRetained()
+    {
+        if (_opt.RetainMaxBytes == long.MaxValue) return;
+        lock (_retained)
+        {
+            var items = new List<(Guid Id, long Size, long Used)>();
+            long total = 0;
+            foreach (var id in _retained.Keys)
+            {
+                long len;
+                try { len = new FileInfo(StagingPath(id)).Length; } catch (IOException) { len = 0; }
+                items.Add((id, len, _retainedUsed.GetValueOrDefault(id)));
+                total += len;
+            }
+            foreach (var it in items.OrderBy(i => i.Used))
+            {
+                if (total <= _opt.RetainMaxBytes) break;
+                if (_staging.ContainsKey(it.Id) || _outbox.Pending.Contains(it.Id)) continue;
+                Log?.Invoke($"Mahalliy nusxa keshi chegaradan oshdi: eski nusxa o'chirildi ({it.Size / 1048576.0:F0} MiB)");
+                _retained.TryRemove(it.Id, out _); _retainedUsed.TryRemove(it.Id, out _);
+                try { File.Delete(StagingPath(it.Id)); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                total -= it.Size;
+            }
+        }
     }
 
     private void DropStaging(Guid id)
     {
-        _retained.TryRemove(id, out _);
+        _retained.TryRemove(id, out _); _retainedUsed.TryRemove(id, out _);
         if (_staging.TryRemove(id, out var st)) st.Fs.Dispose();
         try { File.Delete(StagingPath(id)); } catch (IOException) { }
     }

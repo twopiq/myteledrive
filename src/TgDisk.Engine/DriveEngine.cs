@@ -612,7 +612,7 @@ public sealed class DriveEngine : IAsyncDisposable
                 if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(f), "N", out var id)) continue;
                 if (_outbox.Pending.Contains(id)) continue;
                 // sinxronlanmaydigan (chiqarib tashlangan) fayl: mahalliy nusxa uning YAGONA nusxasi — o'chirmaymiz
-                if (_meta.Get(id) is { Current: null } local && IsExcluded(local.Name)) continue;
+                if (_meta.Get(id) is { Current: null }) continue;
                 if (_staging.TryGetValue(id, out var st) && st.Dirty && !st.Closed) continue;
                 _retained.TryRemove(id, out _);
                 if (_staging.TryRemove(id, out var gone)) { try { gone.Fs.Dispose(); } catch (IOException) { } }
@@ -628,7 +628,10 @@ public sealed class DriveEngine : IAsyncDisposable
     public UploadProgressInfo? UploadProgress => _progress.Snapshot();
     private readonly UploadProgressTracker _progress = new();
 
-    /// <summary>Outbox'dagi barcha fayllarni yuklaydi (dastur qayta ishga tushganda ham chaqiriladi).</summary>
+    /// <summary>
+    /// Outbox'dagi fayllarni NAVBAT tartibida yuklaydi (dastur qayta ishga tushganda ham chaqiriladi). To'xtatilgan fayllar va
+    /// to'xtatilgan navbat o'tkazib yuboriladi; har bir yuklash alohida bekor qilinishi mumkin (pauza / navbatdan olib tashlash).
+    /// </summary>
     public async Task RunOutboxAsync(CancellationToken ct = default)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _shutdown.Token);
@@ -636,29 +639,134 @@ public sealed class DriveEngine : IAsyncDisposable
         await _outboxLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            foreach (var id in _outbox.Pending)
+            while (true)
             {
                 ct.ThrowIfCancellationRequested();
+                if (_queuePaused) break;
+                if (_outbox.FirstRunnable() is not { } id) break;
                 var node = _meta.Get(id);
                 if (node is null || !File.Exists(StagingPath(id))) { DropStaging(id); _outbox.Remove(id); continue; }
                 if (IsExcluded(node.Name)) { _outbox.Remove(id); continue; } // sinxronlanmaydigan fayl: faqat mahalliy (staging) da qoladi
                 var st = OpenStagingFile(id, create: false);
                 await st.Gate.WaitAsync(ct).ConfigureAwait(false);
+                using var itemCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                lock (_activeGate) { _activeId = id; _activeCts = itemCts; }
+                bool controlled = false;
                 try
                 {
                     var others = _outbox.Pending.Where(x => x != id).Select(x => _meta.Get(x)).Where(n => n is not null).ToList();
                     _progress.Begin(node.Name, st.Fs.Length, others.Count, others.Sum(n => n!.Size));
-                    await UploadAsync(node, st, ct).ConfigureAwait(false);
+                    await UploadAsync(node, st, itemCts.Token).ConfigureAwait(false);
                     // yopish gate ichida: yuklash va yopish orasida yozuv sirg'alib o'tib yo'qolmaydi
                     st.Dirty = false; st.Closed = true;
                     _outbox.Remove(id);
                     RetainOrDropStaging(id);
                 }
-                finally { st.Gate.Release(); _progress.End(); }
+                catch (OperationCanceledException) when (itemCts.IsCancellationRequested && !ct.IsCancellationRequested)
+                {
+                    controlled = true; // foydalanuvchi to'xtatdi/bekor qildi (UploadAsync yarim yuklangan bo'laklarni o'zi tozalagan)
+                    Log?.Invoke($"Yuklash to'xtatildi: {node.Name}");
+                }
+                finally
+                {
+                    lock (_activeGate) { _activeId = Guid.Empty; _activeCts = null; }
+                    st.Gate.Release(); _progress.End();
+                }
+                if (controlled && _cancelRequested.TryRemove(id, out _)) FinishCancel(id);
             }
         }
         finally { _outboxLock.Release(); }
     }
+
+    // ---------- yuklash navbatini boshqarish ----------
+    private volatile bool _queuePaused;
+    private readonly object _activeGate = new();
+    private Guid _activeId;
+    private CancellationTokenSource? _activeCts;
+    private readonly ConcurrentDictionary<Guid, byte> _cancelRequested = new();
+
+    /// <summary>Butun navbat to'xtatilganmi (yangi yuklash boshlanmaydi).</summary>
+    public bool QueuePaused => _queuePaused;
+
+    /// <summary>Navbatdagi fayllar, yuklash tartibida.</summary>
+    public IReadOnlyList<UploadQueueItem> GetUploadQueue()
+    {
+        Guid active; lock (_activeGate) active = _activeId;
+        var snap = _progress.Snapshot();
+        var list = new List<UploadQueueItem>();
+        foreach (var id in _outbox.Pending)
+        {
+            var node = _meta.Get(id);
+            if (node is null) continue;
+            long size = node.Size;
+            try { var fi = new FileInfo(StagingPath(id)); if (fi.Exists) size = fi.Length; } catch (IOException) { }
+            bool isActive = id == active;
+            var state = _outbox.IsPaused(id) ? UploadItemState.Paused : isActive ? UploadItemState.Uploading : UploadItemState.Waiting;
+            list.Add(new UploadQueueItem(id, node.Name, size, state, isActive && snap is not null ? snap.Fraction : 0));
+        }
+        return list;
+    }
+
+    /// <summary>Barcha yuklashlarni to'xtatadi. Hozir yuklanayotgan fayl bekor qilinadi va keyin BOSHIDAN yuklanadi (yarim bo'laklar Telegram'dan olib tashlanadi).</summary>
+    public void PauseQueue() { _queuePaused = true; AbortActive(null); }
+
+    public void ResumeQueue() { _queuePaused = false; KickOutbox(); }
+
+    /// <summary>Bitta faylni to'xtatadi (yuklanayotgan bo'lsa — boshidan qayta boshlanadi).</summary>
+    public void PauseUpload(Guid id) { if (_outbox.SetPaused(id, true)) AbortActive(id); }
+
+    public void ResumeUpload(Guid id) { if (_outbox.SetPaused(id, false)) KickOutbox(); }
+
+    /// <summary>Faylni navbatdan olib tashlaydi. Yangi (hali yuklanmagan) fayl mahalliy holda qoladi; o'zgartirilgan fayl avvalgi yuklangan versiyaga qaytadi.</summary>
+    public void CancelUpload(Guid id)
+    {
+        if (!_outbox.Pending.Contains(id)) return;
+        bool active; lock (_activeGate) active = _activeId == id;
+        _outbox.Remove(id);
+        if (active) { _cancelRequested[id] = 0; AbortActive(id); } // tozalash yuklash sikli tomonidan (Gate bo'shagach)
+        else FinishCancel(id);
+    }
+
+    /// <summary>Fayl hozir (yoki keyingi navbat tartibida) yuklanmasdan oldin turishi uchun navbat boshiga olib o'tadi.</summary>
+    public void MoveUploadToFront(Guid id) => _outbox.MoveToFront(id);
+
+    /// <summary>Navbatda <paramref name="delta"/> o'ringa siljitadi (manfiy — oldinga).</summary>
+    public void MoveUpload(Guid id, int delta) => _outbox.Move(id, delta);
+
+    private void AbortActive(Guid? only)
+    {
+        lock (_activeGate)
+        {
+            if (_activeCts is null || (only is { } o && _activeId != o)) return;
+            try { _activeCts.Cancel(); } catch (ObjectDisposedException) { }
+        }
+    }
+
+    private void FinishCancel(Guid id)
+    {
+        var node = _meta.Get(id);
+        if (node is null) return;
+        if (!_staging.TryGetValue(id, out var st)) return;
+        if (!st.Gate.Wait(0)) return; // fayl hozir yozilmoqda: o'zgarishlar saqlanadi, keyingi yopilishda qayta navbatga tushadi
+        try
+        {
+            if (node.Current is null)
+            {
+                // hali Telegram'da yo'q: mahalliy nusxa yagona — saqlaymiz va hajmini yozamiz (qayta ishga tushgandan keyin ham ko'rinsin)
+                st.Fs.Flush(true); _meta.SetLocalSize(id, st.Fs.Length);
+            }
+            else { st.Closed = true; DropStaging(id); } // yuklangan oxirgi versiyaga qaytish
+        }
+        finally { st.Gate.Release(); }
+    }
+
+    private void KickOutbox() =>
+        _ = Task.Run(async () =>
+        {
+            try { await RunOutboxAsync().ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+            catch (Exception e) { Log?.Invoke("Yuklash xatosi: " + e.Message); }
+        });
 
     private async Task UploadAsync(Node node, Staging st, CancellationToken ct)
     {

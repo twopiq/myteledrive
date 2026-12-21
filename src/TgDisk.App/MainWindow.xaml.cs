@@ -37,7 +37,7 @@ public partial class MainWindow : Window
             AppState.Connecting or AppState.Starting or AppState.Stopping => Color.FromRgb(0xE0, 0x9B, 0x1A),
             _ => Colors.Gray,
         });
-        var pending = _c.PendingUploads;
+        var pending = _c.ActiveUploads;
         Info.Text = (s == AppState.Mounted ? $"Disk: {_c.DrivePath}" + (pending > 0 ? $"   •   {Strings.Uploading(pending)}" : "")
                     + (_c.UploadProgress is { } up0 ? "\n" + UploadProgressText.Full(up0) : "") : "")
                     + (_c.Message is { } m ? (s == AppState.Mounted ? "\n" : "") + m : "");

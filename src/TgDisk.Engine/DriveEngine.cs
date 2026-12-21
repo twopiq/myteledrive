@@ -170,7 +170,30 @@ public sealed class DriveEngine : IAsyncDisposable
         if (_opt.ChunkSize <= 0 || _opt.ChunkSize % Block != 0) throw new ArgumentException("ChunkSize 1 MiB ga karrali bo'lishi shart.");
         Directory.CreateDirectory(stagingDir);
         _outbox = new Outbox(outboxPath);
+        _partial = new PartialUploadStore(outboxPath + ".partial");
         _channels[channel.Id] = channel;
+        ReconcileLocalOnlySizes();
+    }
+
+    private readonly PartialUploadStore _partial;
+
+    /// <summary>
+    /// Telegram'da hali nusxasi yo'q (yangi, navbatdagi yoki navbatdan olib tashlangan) fayllarning mahalliy nusxasi bor, lekin metadata'da hajmi 0 bo'lishi
+    /// mumkin (dastur qayta ishga tushgandan keyin fayl bo'sh ko'rinardi). Mahalliy fayl uzunligi metadata'ga yoziladi.
+    /// </summary>
+    private void ReconcileLocalOnlySizes()
+    {
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(_stagingDir, "*.tmp"))
+            {
+                if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(f), "N", out var id)) continue;
+                if (_meta.Get(id) is not { Kind: NodeKind.File, Current: null } n) continue;
+                long len = new FileInfo(f).Length;
+                if (len > 0 && n.Size != len) _meta.SetLocalSize(id, len);
+            }
+        }
+        catch (IOException) { }
     }
 
     // ---------------- daraxt amallari ----------------
@@ -233,6 +256,7 @@ public sealed class DriveEngine : IAsyncDisposable
         var n = _meta.Resolve(path) ?? throw new FileNotFoundException(path);
         DropStaging(n.Id);
         _outbox.Remove(n.Id);
+        DiscardPartial(n.Id);
         _meta.Delete(n.Id);
         SchedulePurge();
     }
@@ -592,7 +616,12 @@ public sealed class DriveEngine : IAsyncDisposable
         else if (_staging.TryGetValue(nodeId, out var st) && st.Dirty)
         {
             st.Gate.Wait(ct);
-            try { st.Fs.Flush(true); } finally { st.Gate.Release(); }
+            try
+            {
+                st.Fs.Flush(true);
+                if (_meta.Get(nodeId)?.Current is null) _meta.SetLocalSize(nodeId, st.Fs.Length); // hali Telegram'da yo'q: qayta ishga tushgandan keyin ham hajmi ko'rinsin
+            }
+            finally { st.Gate.Release(); }
             _outbox.Add(nodeId);
         }
         await RunOutboxAsync(ct).ConfigureAwait(false);
@@ -623,6 +652,7 @@ public sealed class DriveEngine : IAsyncDisposable
     }
 
     public int PendingUploads => _outbox.Pending.Count;
+    public int ActiveUploads => _outbox.QueuePaused ? 0 : _outbox.Pending.Count(id => !_outbox.IsPaused(id));
 
     /// <summary>Joriy yuklash: foiz, tezlik, qolgan vaqt (yuklash bo'lmasa null).</summary>
     public UploadProgressInfo? UploadProgress => _progress.Snapshot();
@@ -642,7 +672,7 @@ public sealed class DriveEngine : IAsyncDisposable
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
-                if (_queuePaused) break;
+                if (_outbox.QueuePaused) break;
                 if (_outbox.FirstRunnable() is not { } id) break;
                 var node = _meta.Get(id);
                 if (node is null || !File.Exists(StagingPath(id))) { DropStaging(id); _outbox.Remove(id); continue; }
@@ -679,14 +709,13 @@ public sealed class DriveEngine : IAsyncDisposable
     }
 
     // ---------- yuklash navbatini boshqarish ----------
-    private volatile bool _queuePaused;
     private readonly object _activeGate = new();
     private Guid _activeId;
     private CancellationTokenSource? _activeCts;
     private readonly ConcurrentDictionary<Guid, byte> _cancelRequested = new();
 
     /// <summary>Butun navbat to'xtatilganmi (yangi yuklash boshlanmaydi).</summary>
-    public bool QueuePaused => _queuePaused;
+    public bool QueuePaused => _outbox.QueuePaused;
 
     /// <summary>Navbatdagi fayllar, yuklash tartibida.</summary>
     public IReadOnlyList<UploadQueueItem> GetUploadQueue()
@@ -707,12 +736,12 @@ public sealed class DriveEngine : IAsyncDisposable
         return list;
     }
 
-    /// <summary>Barcha yuklashlarni to'xtatadi. Hozir yuklanayotgan fayl bekor qilinadi va keyin BOSHIDAN yuklanadi (yarim bo'laklar Telegram'dan olib tashlanadi).</summary>
-    public void PauseQueue() { _queuePaused = true; AbortActive(null); }
+    /// <summary>Barcha yuklashlarni to'xtatadi. Hozir yuklanayotgan fayl to'xtatiladi; tayyor bo'laklar saqlanadi va davom ettirilganda faqat qolgani yuklanadi.</summary>
+    public void PauseQueue() { _outbox.QueuePaused = true; AbortActive(null); }
 
-    public void ResumeQueue() { _queuePaused = false; KickOutbox(); }
+    public void ResumeQueue() { _outbox.QueuePaused = false; KickOutbox(); }
 
-    /// <summary>Bitta faylni to'xtatadi (yuklanayotgan bo'lsa — boshidan qayta boshlanadi).</summary>
+    /// <summary>Bitta faylni to'xtatadi (yuklanayotgan bo'lsa — tayyor bo'laklar saqlanib, davom ettirilganda qolgani yuklanadi).</summary>
     public void PauseUpload(Guid id) { if (_outbox.SetPaused(id, true)) AbortActive(id); }
 
     public void ResumeUpload(Guid id) { if (_outbox.SetPaused(id, false)) KickOutbox(); }
@@ -746,7 +775,17 @@ public sealed class DriveEngine : IAsyncDisposable
     {
         var node = _meta.Get(id);
         if (node is null) return;
-        if (!_staging.TryGetValue(id, out var st)) return;
+        DiscardPartial(id);
+        if (!_staging.TryGetValue(id, out var st))
+        {
+            // dastur qayta ishga tushgan: fayl ochiq emas, faqat diskdagi staging nusxasi bor
+            if (node.Current is null)
+            {
+                try { var fi = new FileInfo(StagingPath(id)); if (fi.Exists) _meta.SetLocalSize(id, fi.Length); } catch (IOException) { }
+            }
+            else DropStaging(id);
+            return;
+        }
         if (!st.Gate.Wait(0)) return; // fayl hozir yozilmoqda: o'zgarishlar saqlanadi, keyingi yopilishda qayta navbatga tushadi
         try
         {
@@ -759,6 +798,9 @@ public sealed class DriveEngine : IAsyncDisposable
         }
         finally { st.Gate.Release(); }
     }
+
+    /// <summary>Navbatni fonda boshlaydi (diskni ulashni kutdirmaydi).</summary>
+    public void StartOutboxInBackground() => KickOutbox();
 
     private void KickOutbox() =>
         _ = Task.Run(async () =>
@@ -808,10 +850,22 @@ public sealed class DriveEngine : IAsyncDisposable
         var target = await ChannelForUploadAsync(node, ct).ConfigureAwait(false);
         var chunks = new List<Chunk>();
         long uploadedBefore = 0;
+        // davom ettirish: shifrlanmagan ko'p bo'lakli fayllar uchun avval yuklangan bo'laklar qayta yuklanmaydi
+        bool resumable = !enc && plan.Count >= 2;
+        Dictionary<int, Chunk> done = resumable
+            ? await LoadDoneChunksAsync(node, version, sha, size, target, plan, ct).ConfigureAwait(false) : [];
+        if (!resumable) _partial.Delete(node.Id);
+        PartialUpload Record() => new(node.Id, version, sha, size, _opt.ChunkSize, target.Id, [.. chunks]);
         try
         {
             foreach (var span in plan)
             {
+                if (done.TryGetValue(span.Index, out var have))
+                {
+                    chunks.Add(have); uploadedBefore += span.Length; _progress.ReportUploaded(uploadedBefore);
+                    Log?.Invoke($"Yuklash: bo'lak {span.Index + 1}/{plan.Count} oldin yuklangan — davom etilmoqda");
+                    continue;
+                }
                 // shifrlangan: Telegram'da na nom, na SHA — faqat tasodifiy ".bin" va strukturaviy ma'lumot
                 var header = new CaptionHeader(1, CaptionHeader.AppId, node.Id.ToString("N"), version, span.Index + 1, plan.Count,
                     span.Offset, span.Length, size, enc ? "" : sha, enc ? 1 : 0, enc ? null : node.Name);
@@ -837,12 +891,14 @@ public sealed class DriveEngine : IAsyncDisposable
                 uploadedBefore += span.Length; _progress.ReportUploaded(uploadedBefore);
                 chunks.Add(new Chunk(span.Index, span.Offset, span.Length, up.Channel.Id, up.MessageId, l.DocumentId, l.AccessHash, l.FileReference, l.DcId));
                 _channels[up.Channel.Id] = up.Channel;
+                if (resumable) _partial.Save(Record()); // har bir tayyor bo'lak darhol yoziladi: uzilsa shu yerdan davom etadi
             }
         }
         catch
         {
-            // yarim yuklangan bo'laklarni tozalaymiz; outbox yozuvi qoladi va keyin qayta uriniladi
-            await TryDeleteAsync(target, chunks.Select(c => c.MessageId).ToList()).ConfigureAwait(false);
+            // shifrlanmagan: tayyor bo'laklar SAQLANADI (yozuv _partial'da) — keyingi urinish faqat yetishmaganini yuklaydi.
+            // shifrlangan: davom ettirish yo'q, yarim bo'laklar tozalanadi
+            if (!resumable) await TryDeleteAsync(target, chunks.Where(c => !done.ContainsKey(c.Index)).Select(c => c.MessageId).ToList()).ConfigureAwait(false);
             throw;
         }
         finally { if (fileKey is not null) CryptographicOperations.ZeroMemory(fileKey); }
@@ -853,8 +909,10 @@ public sealed class DriveEngine : IAsyncDisposable
             // yuklash paytida fayl o'chirilgan (shu qurilmada yoki boshqa qurilma tombstone'i bilan) — yuklangan bo'laklar yetim qolmasin
             Log?.Invoke("Yuklash tugadi, lekin fayl o'chirilgan: yuklangan bo'laklar Telegram'dan olib tashlanmoqda.");
             await TryDeleteAsync(target, chunks.Select(c => c.MessageId).ToList()).ConfigureAwait(false);
+            _partial.Delete(node.Id);
             return;
         }
+        _partial.Delete(node.Id);
         await DeleteVersionMessagesAsync(old, ct).ConfigureAwait(false);
     }
 
@@ -880,6 +938,96 @@ public sealed class DriveEngine : IAsyncDisposable
         _channels[ch.Id] = ch;
         _meta.SetChannel(top.Id, ch.Id, title);
         return ch;
+    }
+
+    /// <summary>
+    /// Shu fayl uchun avval Telegram'ga yuklangan (lekin fayl hali tugallanmagan) bo'laklarni topadi: avval mahalliy yozuv, bo'lmasa kanal tarixidagi
+    /// caption'lar bo'yicha. Fayl o'zgargan bo'lsa (versiya/SHA/hajm/bo'lak o'lchami/kanal) eski bo'laklar kanaldan o'chiriladi.
+    /// </summary>
+    private async Task<Dictionary<int, Chunk>> LoadDoneChunksAsync(Node node, int version, string sha, long size, ChannelRef target,
+        IReadOnlyList<ChunkSpan> plan, CancellationToken ct)
+    {
+        var result = new Dictionary<int, Chunk>();
+        var rec = _partial.Load(node.Id);
+        if (rec is not null && !(rec.Version == version && rec.Sha256 == sha && rec.Size == size && rec.ChunkSize == _opt.ChunkSize && rec.ChannelId == target.Id))
+        {
+            Log?.Invoke("Yuklash: fayl o'zgargan — oldingi yarim bo'laklar o'chirilmoqda.");
+            await DiscardRecordAsync(rec).ConfigureAwait(false);
+            rec = null;
+        }
+        var candidates = rec?.Chunks ?? [];
+        if (rec is null)
+        {
+            candidates = await DiscoverOrphansAsync(node, version, sha, size, target, plan, ct).ConfigureAwait(false);
+            if (candidates.Count > 0) Log?.Invoke($"Yuklash: kanaldan {candidates.Count} ta oldin yuklangan bo'lak topildi.");
+        }
+        if (candidates.Count > 0)
+        {
+            var alive = await _policy.ExecuteAsync(() => _tg.GetExistingMessageIdsAsync(target, [.. candidates.Select(c => c.MessageId)], ct), ct).ConfigureAwait(false);
+            foreach (var c in candidates)
+            {
+                if (c.Index < 0 || c.Index >= plan.Count) continue;
+                var sp = plan[c.Index];
+                if (alive.Contains(c.MessageId) && c.Offset == sp.Offset && c.Length == sp.Length) result[c.Index] = c;
+            }
+        }
+        _partial.Save(new PartialUpload(node.Id, version, sha, size, _opt.ChunkSize, target.Id, [.. result.Values.OrderBy(c => c.Index)]));
+        return result;
+    }
+
+    /// <summary>Mahalliy yozuv yo'q (masalan, dastur o'chirib qayta o'rnatilgan): shu fayl bo'laklarini kanal tarixidan caption bo'yicha izlaydi.</summary>
+    private async Task<List<Chunk>> DiscoverOrphansAsync(Node node, int version, string sha, long size, ChannelRef target,
+        IReadOnlyList<ChunkSpan> plan, CancellationToken ct)
+    {
+        var found = new Dictionary<int, (Chunk Chunk, int Id)>();
+        var dupes = new List<int>();
+        // yetim bo'laklar shu kanaldagi barcha ma'lum xabarlardan YANGI: faqat shundan keyingi tarix ko'riladi
+        int minId = 0;
+        foreach (var n in _meta.LiveFilesWithContent())
+            foreach (var c in n.Current!.Chunks)
+                if (c.ChannelId == target.Id && c.MessageId > minId) minId = c.MessageId;
+        var fid = node.Id.ToString("N");
+        try
+        {
+            await foreach (var m in _tg.ReadHistoryAsync(target, Math.Max(0, minId - 1), ct).ConfigureAwait(false))
+            {
+                var h = CaptionHeader.TryParse(m.Caption);
+                if (h is null || m.Document is null || h.Fid != fid || h.Ver != version || h.Sha256 != sha || h.Size != size || h.Enc != 0 || h.Parts != plan.Count) continue;
+                int idx = h.Part - 1;
+                if (idx < 0 || idx >= plan.Count || h.Off != plan[idx].Offset || h.Len != plan[idx].Length) continue;
+                var l = m.Document;
+                var ch = new Chunk(idx, h.Off, h.Len, target.Id, m.Id, l.DocumentId, l.AccessHash, l.FileReference, l.DcId);
+                if (found.TryGetValue(idx, out var prev)) { dupes.Add(prev.Id); }
+                found[idx] = (ch, m.Id); // eng yangisi saqlanadi
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            Log?.Invoke("Yuklash: kanal tarixini o'qib bo'lmadi, bo'laklar boshidan yuklanadi: " + e.Message);
+            return [];
+        }
+        if (dupes.Count > 0) await TryDeleteAsync(target, dupes).ConfigureAwait(false);
+        return [.. found.Values.Select(v => v.Chunk).OrderBy(c => c.Index)];
+    }
+
+    private async Task DiscardRecordAsync(PartialUpload rec)
+    {
+        _partial.Delete(rec.NodeId);
+        if (rec.Chunks.Count == 0) return;
+        try
+        {
+            var ch = await ResolveChannelAsync(rec.ChannelId).ConfigureAwait(false);
+            await TryDeleteAsync(ch, [.. rec.Chunks.Select(c => c.MessageId)]).ConfigureAwait(false);
+        }
+        catch (Exception) { /* keyingi safar kanal tarixidan topiladi */ }
+    }
+
+    /// <summary>Yarim yuklangan fayl bo'laklarini Telegram'dan va mahalliy yozuvdan olib tashlaydi (fayl o'chirilganda yoki navbatdan olib tashlanganda).</summary>
+    private void DiscardPartial(Guid id)
+    {
+        var rec = _partial.Load(id);
+        if (rec is null) return;
+        _ = Task.Run(() => DiscardRecordAsync(rec));
     }
 
     private async Task TryDeleteAsync(ChannelRef ch, IReadOnlyList<int> ids)

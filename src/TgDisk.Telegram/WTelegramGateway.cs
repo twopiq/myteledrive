@@ -156,6 +156,7 @@ public sealed class WTelegramGateway : ITelegramGateway
             return new UploadedDoc(ch, msg.id, ToLoc(doc, ch, msg.id), doc.size);
         }
         catch (RpcException e) { throw Map(e); }
+        catch (ObjectDisposedException) { throw new OperationCanceledException("Telegram ulanishi yopildi (dastur chiqmoqda)."); }
         catch (Exception e) when (e is IOException or TimeoutException or System.Net.Sockets.SocketException or WTelegram.WTException)
         { throw new TelegramTransientException(e.Message, e); }
     }

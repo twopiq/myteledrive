@@ -108,6 +108,8 @@ public sealed class AppController : ObservableObject
     public bool KeyRequired { get; private set; }
 
     public int PendingUploads => _engine?.PendingUploads ?? 0;
+    /// <summary>Hozir yuklanayotgan yoki navbatda kutayotgan (to'xtatilmagan) fayllar soni; navbat to'xtatilgan bo'lsa 0.</summary>
+    public int ActiveUploads => _engine?.ActiveUploads ?? 0;
     /// <summary>Joriy yuklash: foiz/tezlik/qolgan vaqt (yo'q bo'lsa null). UI taymer bilan so'raydi.</summary>
     public TgDisk.Engine.UploadProgressInfo? UploadProgress => _engine?.UploadProgress;
     public string DrivePath => Config.DriveLetter + "\\";
@@ -206,14 +208,14 @@ public sealed class AppController : ObservableObject
             long chunk = ChunkPlanner.NormalizeChunkSize((long)Config.ChunkSizeMiB * ChunkPlanner.MiB, _gateway.IsPremium);
             var opts = new EngineOptions(chunk, (int)(Config.ReadAheadMiB), EvictCacheAfterFullRead: Config.EvictCacheEarly, RetainMaxBytes: (long)Config.RetainedCacheMaxGiB << 30);
             _engine = new DriveEngine(_meta, _gateway, channel, cache, _paths.Staging,
-                Path.Combine(_paths.AccountDir(AccountId), "outbox.txt"), opts);
+                Path.Combine(_paths.AccountDir(AccountId), "outbox.txt"), opts, new FloodPolicy(log: _log));
             _engine.Log = _log;
             _engine.Exclude = new ExcludeMatcher(Config.ExcludePatterns);
             _engine.FolderChannels = Config.FolderChannels;
             _engine.ChannelTitlePrefix = Config.ControlChannelTitle;
             // Shifrlash UI vaqtincha olib tashlangan: yangi fayllar shifrlanmaydi; avval shifrlangan fayllar (kalit vault'da bo'lsa) o'qilaveradi.
             if (master is not null) _engine.Crypto = new EngineCrypto(master, false);
-            _sync = new IndexSync(_meta, _gateway, channel, Config.DeviceId, new FloodPolicy())
+            _sync = new IndexSync(_meta, _gateway, channel, Config.DeviceId, new FloodPolicy(log: _log))
             {
                 Protector = master is null ? null : new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master)),
                 Bundle = KeyBundle.FromJson(_vault!.Get(KeyBundleName)),
@@ -221,7 +223,6 @@ public sealed class AppController : ObservableObject
                 SkipNode = n => n.Kind == NodeKind.File && n.Current is null && _engine!.IsExcluded(n.Name), // sinxronlanmaydigan fayllar indeksga ham kirmaydi
             };
             _fs = new DriveFileSystem(_engine, TimeSpan.FromSeconds(Config.FlushDelaySeconds), _log);
-            await _engine.RunOutboxAsync(ct).ConfigureAwait(false); // oldingi sessiyadan qolgan yuklashlar
 
             if (managerOnly) { _host = null; Message = Strings.ManagerOnlyActive; }
             else
@@ -233,6 +234,7 @@ public sealed class AppController : ObservableObject
                     : fallback is null ? null : (_host.AccessInfo is { } url ? Strings.FallbackUnmapped(url) : Strings.FallbackActive);
             }
             State = AppState.Mounted;
+            _engine.StartOutboxInBackground(); // oldingi sessiyadan qolgan yuklashlar: diskni ulashni kutdirmaydi
             StartSyncLoop();
         }
         catch (Exception e) when (e is not OperationCanceledException) { Fail(e); }

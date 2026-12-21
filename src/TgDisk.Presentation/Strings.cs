@@ -187,8 +187,8 @@ public static class Strings
     public static string UqEmpty => T("Navbat bo'sh.", "The queue is empty.", "Очередь пуста.");
     public static string UqSummary(int n) => T($"Navbatda: {n} ta fayl", $"In queue: {n} file(s)", $"В очереди: {n}");
     public static string UqPausedSummary(int n) => T($"Navbat to'xtatilgan — {n} ta fayl kutmoqda", $"Queue is paused — {n} file(s) waiting", $"Очередь приостановлена — ждут: {n}");
-    public static string UqRestartNote => T("Yuklanayotgan faylni to'xtatsangiz, u davom ettirilganda boshidan yuklanadi.",
-        "A file that is uploading restarts from the beginning when resumed.", "Загружаемый файл при продолжении начнётся заново.");
+    public static string UqRestartNote => T("Yuklanayotgan faylni to'xtatsangiz, tayyor bo'laklar saqlanadi va davom ettirilganda faqat qolgani yuklanadi.",
+        "If you pause an uploading file, finished parts are kept and only the rest is uploaded on resume.", "При паузе загружаемого файла готовые части сохраняются, при продолжении докачивается только остаток.");
     public static string UqConfirmRemove(int n) => T(
         $"{n} ta faylni navbatdan olib tashlaysizmi? Yangi fayl diskda (faqat shu kompyuterda) qoladi, o'zgartirilgan fayl oxirgi yuklangan versiyasiga qaytadi.",
         $"Remove {n} file(s) from the queue? A new file stays on the drive (this computer only); a modified file reverts to its last uploaded version.",
@@ -200,6 +200,9 @@ public static class Strings
     public static string EncPasswordLabel => T("Shifrlash paroli", "Encryption password", "Пароль шифрования");
     public static string RepeatPassword => T("Parolni takrorlang", "Repeat the password", "Повторите пароль");
     public static string EncEnableBtn => T("Shifrlashni yoqish", "Enable encryption", "Включить шифрование");
+    public static string AlreadyRunning => T("TgDisk allaqachon ishlamoqda (ehtimol, boshqa Windows foydalanuvchisi hisobida). Avval o'sha nusxani yoping.",
+        "TgDisk is already running (possibly under another Windows user). Close that instance first.",
+        "TgDisk уже запущен (возможно, под другим пользователем Windows). Сначала закройте тот экземпляр.");
     public static string EncOtherDevice => T("Boshqa qurilmada allaqachon yoqilganmi? Shu parolni kiriting:", "Already enabled on another device? Enter that password:", "Уже включено на другом устройстве? Введите тот же пароль:");
     public static string EncRestoreBtn => T("Kalitni kanaldan tiklash", "Restore key from channel", "Восстановить ключ из канала");
     public static string EncNewFiles => T("Yangi fayllarni shifrlash", "Encrypt new files", "Шифровать новые файлы");

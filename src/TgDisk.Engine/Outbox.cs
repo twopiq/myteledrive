@@ -10,6 +10,7 @@ public sealed class Outbox
     private readonly object _gate = new();
     private readonly List<Guid> _items = [];
     private readonly HashSet<Guid> _paused = [];
+    private bool _queuePaused;
 
     public Outbox(string path)
     {
@@ -18,6 +19,7 @@ public sealed class Outbox
             foreach (var raw in File.ReadLines(path))
             {
                 var line = raw.Trim();
+                if (line == "#paused") { _queuePaused = true; continue; }
                 bool paused = line.StartsWith('!');
                 if (Guid.TryParse(paused ? line[1..] : line, out var g) && !_items.Contains(g)) { _items.Add(g); if (paused) _paused.Add(g); }
             }
@@ -26,6 +28,13 @@ public sealed class Outbox
     public IReadOnlyList<Guid> Pending { get { lock (_gate) return _items.ToList(); } }
 
     public bool IsPaused(Guid id) { lock (_gate) return _paused.Contains(id); }
+
+    /// <summary>Butun navbat to'xtatilgan (dastur qayta ishga tushganda ham saqlanadi).</summary>
+    public bool QueuePaused
+    {
+        get { lock (_gate) return _queuePaused; }
+        set { lock (_gate) { if (_queuePaused == value) return; _queuePaused = value; Save(); } }
+    }
 
     /// <summary>Navbatdagi birinchi to'xtatilmagan element (yuklash sikli shuni oladi).</summary>
     public Guid? FirstRunnable(Func<Guid, bool>? skip = null)
@@ -81,7 +90,8 @@ public sealed class Outbox
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path))!);
         var tmp = _path + ".tmp";
-        File.WriteAllLines(tmp, _items.Select(i => (_paused.Contains(i) ? "!" : "") + i.ToString("N")));
+        var lines = _items.Select(i => (_paused.Contains(i) ? "!" : "") + i.ToString("N"));
+        File.WriteAllLines(tmp, _queuePaused ? lines.Prepend("#paused") : lines);
         File.Move(tmp, _path, overwrite: true);
     }
 }

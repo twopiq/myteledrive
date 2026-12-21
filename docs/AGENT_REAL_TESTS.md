@@ -63,7 +63,7 @@ Standart chiqarish shablonlari ichida `*.tmp`, `~$*`, `Thumbs.db` bor.
 ### T9. Yuklash navbatini boshqarish
 Tray menyusi → **Yuklash navbati** (yoki asosiy oynadagi tugma). Katta fayl (≥500 MB) va 2–3 kichik fayl nusxalang.
 1. Katta fayl yuklanayotganda oyna ochiq: jarayon foizi har soniya o'sib borishi kerak.
-2. **Hammasini to'xtatish** → yuklash to'xtaydi, holat "To'xtatilgan". Telegram kanalida shu fayl uchun yarim yuklangan bo'lak xabarlari QOLMASLIGI kerak. **Davom ettirish** → fayl BOSHIDAN yuklanadi (kutilgan).
+2. **Hammasini to'xtatish** → yuklash to'xtaydi, holat "To'xtatilgan". Telegram kanalida tayyor bo'lgan bo'laklar (masalan 2/8) O'CHIRILMASLIGI kerak (log: `davom etilmoqda`). **Davom ettirish** → faqat yetishmagan bo'laklar yuklanadi, kanalda dublikat bo'lmasligi kerak. Qo'shimcha: dasturdan chiqib qayta kiring va davom ettiring — yana shu yerdan davom etishi kerak. 5 va 6-qadamlarda ham diskni ulash navbat tugashini KUTMASLIGI kerak.
 3. Kichik faylni tanlab **Birinchiga** bosing: u keyingi navbatda yuklanadi (kanalda xabarlar tartibini tekshiring).
 4. **To'xtatish** (bitta fayl) → qolganlari yuklanadi, bu fayl "To'xtatilgan" turadi → **Davom ettirish**.
 5. Yangi faylni **Navbatdan olib tashlash**: tasdiq so'raladi; fayl `T:` da qoladi, Telegram'ga yuklanmaydi; dasturdan chiqib qayta kiring — fayl hajmi va mazmuni saqlangan.

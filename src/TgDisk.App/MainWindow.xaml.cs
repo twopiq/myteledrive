@@ -48,7 +48,7 @@ public partial class MainWindow : Window
         BtnLogin.Visibility = s == AppState.NeedsLogin ? Visibility.Visible : Visibility.Collapsed;
         BtnDrive.IsEnabled = BtnSync.IsEnabled = s == AppState.Mounted;
         BtnDrive.IsEnabled &= _c.HasDrive;
-        BtnFm.Visibility = s == AppState.Mounted ? Visibility.Visible : Visibility.Collapsed;
+        BtnFm.Visibility = BtnQueue.Visibility = s == AppState.Mounted ? Visibility.Visible : Visibility.Collapsed;
         BtnManagerOnly.Visibility = s == AppState.NeedsWinFsp ? Visibility.Visible : Visibility.Collapsed;
         if (_c.AvailableUpdate is { } up)
         {
@@ -108,7 +108,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Til almashganda oyna qayta yaratiladi: eskisi (va unga tegishli fayl menejeri) haqiqatan yopiladi.</summary>
-    public void CloseForReal() { _reallyClose = true; _fm?.Close(); Close(); }
+    public void CloseForReal() { _reallyClose = true; _fm?.Close(); _queue?.Close(); Close(); }
 
     private FileManagerWindow? _fm;
 
@@ -121,6 +121,18 @@ public partial class MainWindow : Window
         _fm.Show();
     }
 
+    private UploadQueueWindow? _queue;
+
+    public void OpenUploadQueue()
+    {
+        if (_c.Engine is not { } engine) return;
+        if (_queue is { IsLoaded: true }) { _queue.Activate(); return; }
+        _queue = new UploadQueueWindow(new UploadQueueViewModel(engine));
+        _queue.Closed += (_, _) => _queue = null;
+        _queue.Show();
+    }
+
+    private void OnQueue(object sender, RoutedEventArgs e) => OpenUploadQueue();
     private void OnFileManager(object sender, RoutedEventArgs e) => OpenFileManager();
     private async void OnManagerOnly(object sender, RoutedEventArgs e) { await _c.StartManagerOnlyAsync(); }
 

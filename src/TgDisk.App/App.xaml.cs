@@ -148,6 +148,7 @@ public partial class App : Application
             case TrayAction.OpenWindow: ShowMain(); break;
             case TrayAction.OpenDrive: _main?.OpenDrive(); break;
             case TrayAction.SyncNow: _ = _controller!.SyncNowAsync(); break;
+            case TrayAction.UploadQueue: _main?.OpenUploadQueue(); break;
             case TrayAction.Quit: Quit(); break;
         }
     }

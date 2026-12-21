@@ -163,6 +163,37 @@ public static class Strings
         $"Delete {n} item(s)? Folders are deleted with their contents.", $"Удалить элементов: {n}? Папки удаляются вместе с содержимым.");
     public static string FmPending(int n) => T($"Yuklanmoqda: {n}", $"Uploading: {n}", $"Загружается: {n}");
 
+    // Yuklash navbati
+    public static string TrayQueue => T("Yuklash navbati", "Upload queue", "Очередь загрузки");
+    public static string TrayQueueN(int n) => n > 0 ? $"{TrayQueue} ({n})" : TrayQueue;
+    public static string UqTitle => T("Yuklash navbati", "Upload queue", "Очередь загрузки");
+    public static string UqOpen => UqTitle;
+    public static string UqColNo => T("Tartib", "Order", "Порядок");
+    public static string UqColName => T("Fayl", "File", "Файл");
+    public static string UqColSize => T("Hajmi", "Size", "Размер");
+    public static string UqColState => T("Holati", "Status", "Состояние");
+    public static string UqColProgress => T("Jarayon", "Progress", "Прогресс");
+    public static string UqStateWaiting => T("Kutmoqda", "Waiting", "Ожидает");
+    public static string UqStateUploading => T("Yuklanmoqda", "Uploading", "Загружается");
+    public static string UqStatePaused => T("To'xtatilgan", "Paused", "Приостановлено");
+    public static string UqPauseAll => T("Hammasini to'xtatish", "Pause all", "Приостановить всё");
+    public static string UqResumeAll => T("Hammasini davom ettirish", "Resume all", "Продолжить всё");
+    public static string UqPause => T("To'xtatish", "Pause", "Приостановить");
+    public static string UqResume => T("Davom ettirish", "Resume", "Продолжить");
+    public static string UqRemove => T("Navbatdan olib tashlash", "Remove from queue", "Убрать из очереди");
+    public static string UqUp => T("Yuqoriga", "Move up", "Выше");
+    public static string UqDown => T("Pastga", "Move down", "Ниже");
+    public static string UqTop => T("Birinchiga", "To front", "В начало");
+    public static string UqEmpty => T("Navbat bo'sh.", "The queue is empty.", "Очередь пуста.");
+    public static string UqSummary(int n) => T($"Navbatda: {n} ta fayl", $"In queue: {n} file(s)", $"В очереди: {n}");
+    public static string UqPausedSummary(int n) => T($"Navbat to'xtatilgan — {n} ta fayl kutmoqda", $"Queue is paused — {n} file(s) waiting", $"Очередь приостановлена — ждут: {n}");
+    public static string UqRestartNote => T("Yuklanayotgan faylni to'xtatsangiz, u davom ettirilganda boshidan yuklanadi.",
+        "A file that is uploading restarts from the beginning when resumed.", "Загружаемый файл при продолжении начнётся заново.");
+    public static string UqConfirmRemove(int n) => T(
+        $"{n} ta faylni navbatdan olib tashlaysizmi? Yangi fayl diskda (faqat shu kompyuterda) qoladi, o'zgartirilgan fayl oxirgi yuklangan versiyasiga qaytadi.",
+        $"Remove {n} file(s) from the queue? A new file stays on the drive (this computer only); a modified file reverts to its last uploaded version.",
+        $"Убрать файлов из очереди: {n}? Новый файл останется на диске (только на этом компьютере), изменённый вернётся к последней загруженной версии.");
+
     // XAML yorliqlari
     public static string EncTitle => T("TgDisk — shifrlash", "TgDisk — encryption", "TgDisk — шифрование");
     public static string EncInfo => T("AES-256-GCM: fayl nomlari va tarkibi Telegram'da ko'rinmaydi. Parol yoki tiklash kalitini yo'qotsangiz, shifrlangan fayllarni qaytarib bo'lmaydi.", "AES-256-GCM: file names and contents are not visible in Telegram. If you lose the password or the recovery key, encrypted files cannot be recovered.", "AES-256-GCM: имена и содержимое файлов не видны в Telegram. Если вы потеряете пароль и ключ восстановления, зашифрованные файлы не восстановить.");

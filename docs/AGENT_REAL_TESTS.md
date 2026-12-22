@@ -81,3 +81,15 @@ Build: <versiya/commit>   Windows: <versiya>   WinFsp: <versiya>
 ## Kuzatuvlar (tezlik, FLOOD_WAIT, kutilmagan xatti-harakat)
 ```
 Tugagach, hisobotni foydalanuvchiga ko'rsating va uni Claude'ning asosiy sessiyasiga yuborishini ayting.
+
+## T10. Yuklash tezligi diagnostikasi (0.1.2 hisobotidan keyin)
+
+Fakt: yuklash 0,09–0,17 MiB/s, o'qish ~2,7 MiB/s, Cloudflare 4 oqimda 4,8 MiB/s. WTelegramClient `UploadFileAsync` barcha 512 KiB qismlarni
+BITTA ikkilamchi (media) ulanishida parallel yuboradi (`GetClientForDC(-dc)`), shuning uchun `ParallelTransfers` ulanishlar sonini oshirmaydi.
+Sababi isbotlanmagan. Tajribalar (har birida 20 MiB tasodifiy fayl, T: ga ko'chirib, jurnaldagi `Yuklash tugadi` MiB/s ni yozing; o'zgartirilgan sozlamani qaytaring):
+1. `ParallelTransfers` = 1, 2, 4, 10 — tezlik o'zgaradimi?
+2. Bir vaqtda 2 ta katta fayl yuklash (har biri alohida bo'lak) — jami tezlik oshadimi? (oshsa, bir nechta ulanish yordam beradi.)
+3. Yuklash paytida `netstat -ano | findstr <TgDisk PID>`: nechta TCP ulanish, qaysi IP (149.154.x.x / 91.108.x.x). `ping`/`tracert` shu IP'larga.
+4. Shu kompyuterdan Telegram Desktop bilan bir xil 20 MiB faylni xuddi shu kanalga yuboring — qancha vaqt? (Tarmoq/provayder chegarasini ajratadi.)
+5. Imkon bo'lsa, boshqa tarmoq (telefon hotspot) yoki VPN bilan 4-tajribani takrorlang.
+Natijani jadvalda bering; sabab haqida taxmin qilmang, faqat o'lchovlarni.

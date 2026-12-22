@@ -138,3 +138,33 @@ public class UploadResumeTests
         Assert.False(e.Engine.QueuePaused);
     }
 }
+
+public class UploadResumeDiscoveryTests
+{
+    [Fact]
+    public async Task Orphans_AreFound_EvenIfAnotherFileWasUploadedAfterwards()
+    {
+        await using var e = await Env.CreateAsync();
+        e.Engine.PauseQueue();
+        var d = RandomNumberGenerator.GetBytes(5 * 1024 * 1024);
+        var n = await e.PutAsync(@"\iso.bin", d);
+        int calls = 0;
+        e.Tg.UploadGate = ct => Interlocked.Increment(ref calls) >= 3 ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
+        e.Engine.ResumeQueue();
+        for (int i = 0; i < 500 && !(e.Engine.GetUploadQueue() is [{ State: UploadItemState.Uploading }]); i++) await Task.Delay(20);
+        await Task.Delay(100);
+        e.Engine.PauseUpload(n.Id);
+        for (int i = 0; i < 500 && !(e.Engine.GetUploadQueue() is [{ State: UploadItemState.Paused }]); i++) await Task.Delay(20);
+        // pauzadagi fayl oynada 0% emas, ~66% ko'rinadi
+        Assert.InRange(e.Engine.GetUploadQueue()[0].Fraction, 0.5, 0.9);
+        Directory.Delete(Path.Combine(e.Dir, "outbox.txt.partial"), true);
+        e.Tg.UploadGate = null;
+        await e.PutAsync(@"\later.bin", RandomNumberGenerator.GetBytes(30_000)); // keyin boshqa fayl yuklandi
+        int uploads = 0;
+        e.Tg.UploadGate = _ => { Interlocked.Increment(ref uploads); return Task.CompletedTask; };
+        e.Engine.ResumeUpload(n.Id);
+        for (int i = 0; i < 500 && e.Engine.GetUploadQueue().Count > 0; i++) await Task.Delay(20);
+        Assert.Equal(1, uploads);
+        Assert.Equal(4, e.Tg.ReadHistoryAsync(e.Ch, 0, default).ToBlockingEnumerable().Count());
+    }
+}

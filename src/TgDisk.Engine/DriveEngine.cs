@@ -731,9 +731,16 @@ public sealed class DriveEngine : IAsyncDisposable
             try { var fi = new FileInfo(StagingPath(id)); if (fi.Exists) size = fi.Length; } catch (IOException) { }
             bool isActive = id == active;
             var state = _outbox.IsPaused(id) ? UploadItemState.Paused : isActive ? UploadItemState.Uploading : UploadItemState.Waiting;
-            list.Add(new UploadQueueItem(id, node.Name, size, state, isActive && snap is not null ? snap.Fraction : 0));
+            list.Add(new UploadQueueItem(id, node.Name, size, state, isActive && snap is not null ? snap.Fraction : PartialFraction(id, size)));
         }
         return list;
+    }
+
+    /// <summary>To'xtatilgan/kutayotgan faylning allaqachon Telegram'ga yuborilgan ulushi (0..1).</summary>
+    private double PartialFraction(Guid id, long size)
+    {
+        if (size <= 0 || _partial.Load(id) is not { } r) return 0;
+        return Math.Clamp((double)r.Chunks.Sum(c => c.Length) / size, 0, 1);
     }
 
     /// <summary>Barcha yuklashlarni to'xtatadi. Hozir yuklanayotgan fayl to'xtatiladi; tayyor bo'laklar saqlanadi va davom ettirilganda faqat qolgani yuklanadi.</summary>
@@ -852,6 +859,7 @@ public sealed class DriveEngine : IAsyncDisposable
         long uploadedBefore = 0;
         // davom ettirish: shifrlanmagan ko'p bo'lakli fayllar uchun avval yuklangan bo'laklar qayta yuklanmaydi
         bool resumable = !enc && plan.Count >= 2;
+        long skippedBytes = 0;
         Dictionary<int, Chunk> done = resumable
             ? await LoadDoneChunksAsync(node, version, sha, size, target, plan, ct).ConfigureAwait(false) : [];
         if (!resumable) _partial.Delete(node.Id);
@@ -862,7 +870,7 @@ public sealed class DriveEngine : IAsyncDisposable
             {
                 if (done.TryGetValue(span.Index, out var have))
                 {
-                    chunks.Add(have); uploadedBefore += span.Length; _progress.ReportUploaded(uploadedBefore);
+                    chunks.Add(have); uploadedBefore += span.Length; skippedBytes += span.Length; _progress.ReportUploaded(uploadedBefore);
                     Log?.Invoke($"Yuklash: bo'lak {span.Index + 1}/{plan.Count} oldin yuklangan — davom etilmoqda");
                     continue;
                 }
@@ -902,7 +910,7 @@ public sealed class DriveEngine : IAsyncDisposable
             throw;
         }
         finally { if (fileKey is not null) CryptographicOperations.ZeroMemory(fileKey); }
-        Log?.Invoke($"Yuklash tugadi: {node.Name}, {size / 1048576.0:F0} MiB, {totalSw.Elapsed.TotalSeconds:F1} s, o'rtacha {size / 1048576.0 / Math.Max(totalSw.Elapsed.TotalSeconds, 0.001):F2} MiB/s");
+        Log?.Invoke($"Yuklash tugadi: {node.Name}, {size / 1048576.0:F0} MiB (shu safar yuborildi: {(size - skippedBytes) / 1048576.0:F0} MiB), {totalSw.Elapsed.TotalSeconds:F1} s, o'rtacha {(size - skippedBytes) / 1048576.0 / Math.Max(totalSw.Elapsed.TotalSeconds, 0.001):F2} MiB/s");
         try { _meta.SetContent(node.Id, new FileVersion(version, enc ? "" : sha, enc, null, chunks, prefix), size); }
         catch (FileNotFoundException)
         {
@@ -971,7 +979,8 @@ public sealed class DriveEngine : IAsyncDisposable
                 if (alive.Contains(c.MessageId) && c.Offset == sp.Offset && c.Length == sp.Length) result[c.Index] = c;
             }
         }
-        _partial.Save(new PartialUpload(node.Id, version, sha, size, _opt.ChunkSize, target.Id, [.. result.Values.OrderBy(c => c.Index)]));
+        // bo'sh yozuv saqlanmaydi: topilmagan bo'lsa keyingi urinishda kanal yana qidiriladi
+        if (result.Count > 0) _partial.Save(new PartialUpload(node.Id, version, sha, size, _opt.ChunkSize, target.Id, [.. result.Values.OrderBy(c => c.Index)]));
         return result;
     }
 
@@ -981,15 +990,11 @@ public sealed class DriveEngine : IAsyncDisposable
     {
         var found = new Dictionary<int, (Chunk Chunk, int Id)>();
         var dupes = new List<int>();
-        // yetim bo'laklar shu kanaldagi barcha ma'lum xabarlardan YANGI: faqat shundan keyingi tarix ko'riladi
-        int minId = 0;
-        foreach (var n in _meta.LiveFilesWithContent())
-            foreach (var c in n.Current!.Chunks)
-                if (c.ChannelId == target.Id && c.MessageId > minId) minId = c.MessageId;
+        // yetim bo'laklar indeksdagi xabarlardan eski bo'lishi mumkin (keyin boshqa fayl yuklangan): tarix BOSHIDAN ko'riladi
         var fid = node.Id.ToString("N");
         try
         {
-            await foreach (var m in _tg.ReadHistoryAsync(target, Math.Max(0, minId - 1), ct).ConfigureAwait(false))
+            await foreach (var m in _tg.ReadHistoryAsync(target, 0, ct).ConfigureAwait(false))
             {
                 var h = CaptionHeader.TryParse(m.Caption);
                 if (h is null || m.Document is null || h.Fid != fid || h.Ver != version || h.Sha256 != sha || h.Size != size || h.Enc != 0 || h.Parts != plan.Count) continue;

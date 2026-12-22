@@ -168,3 +168,26 @@ public class UploadResumeDiscoveryTests
         Assert.Equal(4, e.Tg.ReadHistoryAsync(e.Ch, 0, default).ToBlockingEnumerable().Count());
     }
 }
+
+public class ChunkSizeChangeTests
+{
+    [Fact]
+    public async Task Files_UploadedWithOneChunkSize_AreReadableAfterChunkSizeChanges()
+    {
+        await using var e = await Env.CreateAsync(chunk: 2 * Env.MiB);
+        var d = RandomNumberGenerator.GetBytes(5 * 1024 * 1024 + 123); // 2 MiB bo'lak => 3 bo'lak
+        var n = await e.PutAsync(@"\a.bin", d);
+        Assert.Equal(3, e.Meta.Get(n.Id)!.Current!.Chunks.Count);
+
+        await e.Engine.DisposeAsync();
+        await Env.CreateAsync(reuse: e, chunk: 3 * Env.MiB, cacheMax: 64 * Env.MiB); // sozlama o'zgardi, kesh va metadata o'sha
+        Assert.Equal(d, await e.ReadAllAsync(n.Id, d.Length));
+
+        // yangi fayl yangi o'lchamda yuklanadi, eskisi esa baribir o'qiladi
+        var d2 = RandomNumberGenerator.GetBytes(7 * 1024 * 1024);
+        var n2 = await e.PutAsync(@"\b.bin", d2);
+        Assert.Equal(3, e.Meta.Get(n2.Id)!.Current!.Chunks.Count); // 3 MiB: 3+3+1
+        Assert.Equal(d2, await e.ReadAllAsync(n2.Id, d2.Length));
+        Assert.Equal(d, await e.ReadAllAsync(n.Id, d.Length));
+    }
+}

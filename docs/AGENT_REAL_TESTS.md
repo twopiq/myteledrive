@@ -103,3 +103,14 @@ Kanal bo'sh bo'lishi kerak. Har qadamda holatni va `registro.log` ni tekshiring.
 - **T11.4 Eski testlar regressiyasi:** T1, T4, T6, T9 (pauza/davom/chiqish/qayta ishga tushirish) qisqa variantda.
 - **T11.5 FLOOD_WAIT ko'rinishi:** o'zi chaqirib bo'lmaydi; agar jurnalda FLOOD_WAIT bo'lsa, shu paytda asosiy oynada "Telegram … soniya kutdirmoqda" yozuvi ko'ringanini yozing.
 - Oxirida T: va kanalni yana tozalang (savatni ham bo'shating), hisobot: `reports/real-tests/<sana>-0.1.7-yangi-funksiyalar.md`.
+
+## T12. Bosqich 3 (commit 1e83d28): qidiruv, sozlamalar, tezlik cheklovi
+Kanal bo'sh bo'lishi kerak; oxirida T: va kanalni tozalang.
+
+- **T12.1 Qidiruv:** T: ga ichma-ich papkalar bilan 4–5 fayl yuklang (masalan `A\B\hisobot-1.txt`, `hisobot-2.txt`, `A\rasm.png`). Fayl menejerida qidiruv maydoniga `HISOBOT` yozing (katta harf). Kutilgan: ikkala hisobot fayli (papka yo'li bilan) chiqadi, boshqalari yo'q. Natijadan birining nomini o'zgartiring: T: da to'g'ri joyda o'zgargan bo'lsin. Maydonni tozalasangiz joriy papka ro'yxati qaytadi.
+- **T12.2 Sozlamalar oynasi:** "Sozlamalar" tugmasi ochiladi, joriy qiymatlar ko'rinadi. Noto'g'ri qiymat (masalan chunk 5, harf) kiriting → saqlang → qayta oching: qiymat chegaraga tushgan (64) yoki eskisi qolgan bo'lsin. `config.json` buzilmagan bo'lsin (TgDisk-data). Tezlikdan boshqa maydon o'zgarganda "qayta ishga tushiring" xabari chiqishi kerak.
+- **T12.3 Yuklash cheklovi:** Yuklash chegarasini 1024 KiB/s ga qo'ying (qayta ishga tushirmasdan). 100–200 MiB fayl yuklang va jurnaldagi o'rtacha MiB/s ni o'lchang: ~1,0 MiB/s dan oshmasligi kerak (tarmoq undan sekin bo'lsa, buni yozing). Keyin 0 qiling va tezlik oshganini tekshiring.
+- **T12.4 Yuklab olish cheklovi:** Yuklab olish chegarasini 1024 KiB/s qiling, kesh tozalangach (chiqish/qayta kirish) shu fayldan 100 MiB ni T: dan nusxalang (`copy`) va tezlikni o'lchang (~1 MiB/s atrofida). Keyin 0.
+- **T12.5 Soat jadvali:** Yuklash chegarasi 512 KiB/s, soatlar: hozirgi soatdan KEYINGI soat (masalan hozir 14:xx bo'lsa 16 – 17) → cheklov hozir amal qilmasligi kerak (tezlik oshiq). Keyin soatlarni hozirgi soatni qamrab oladigan qiling (hozir 14 bo'lsa 13 – 15) → cheklov amal qilsin. Oxirida cheklovlarni 0 va soatlarni 0 – 0 ga qaytaring.
+- **T12.6 Regressiya (qisqa):** T9 (pauza/chiqish/davom), T11.2 (savat), T11.3 (versiyalar), "Diskni tekshirish".
+- Hisobot: `reports/real-tests/<sana>-0.1.8-bosqich3.md` (versiya 0.1.8, `publish.ps1 -Version 0.1.8`).

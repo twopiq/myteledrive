@@ -147,7 +147,7 @@ public sealed class WTelegramGateway : ITelegramGateway
     {
         try
         {
-            var work = _client.UploadFileAsync(data, fileName,
+            var work = _client.UploadFileAsync(new ThrottledStream(data, TransferLimits.Upload), fileName,
                 (transmitted, total) => { progress?.Report(transmitted); ct.ThrowIfCancellationRequested(); });
             // kutubxona bekor qilishni faqat keyingi qism tugagach payqaydi (sekin tarmoqda o'nlab soniya): biz darhol qaytamiz,
             // fon vazifasi o'zi to'xtaydi (xatosi kuzatiladi, jurnalga tushmaydi)
@@ -186,6 +186,7 @@ public sealed class WTelegramGateway : ITelegramGateway
                         : new InputDocumentFileLocation { id = loc.DocumentId, access_hash = loc.AccessHash, file_reference = loc.FileReference, thumb_size = "" };
                     // MUHIM: Telegram limit 4096 ga karrali bo'lishini talab qiladi (aks holda LIMIT_INVALID). Oxirgi (to'liq bo'lmagan) blok va kichik
                     // fayllar (masalan indeks, 2.6 KB) uchun ham har doim to'liq 1 MiB so'raymiz; server fayl oxirigacha qaytaradi.
+                    await TransferLimits.Download.WaitAsync(Block, ct).ConfigureAwait(false);
                     var res = await _client.Upload_GetFile(input, offset, RequestLimit).ConfigureAwait(false);
                     if (res is not Upload_File f) throw new NotSupportedException("CDN javoblari qo'llab-quvvatlanmaydi.");
                     f.bytes.AsSpan(0, Math.Min(f.bytes.Length, dest.Length)).CopyTo(dest.Span);

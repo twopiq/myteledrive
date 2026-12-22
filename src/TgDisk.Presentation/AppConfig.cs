@@ -28,6 +28,13 @@ public sealed record AppConfig
     public int TrashRetentionDays { get; init; } = 30;
     /// <summary>Fayl almashtirilganda oldingi versiyalardan nechtasi saqlanadi (Telegram'da joy ishlatadi, bepul). 0 — saqlanmaydi.</summary>
     public int KeepVersions { get; init; } = 3;
+    /// <summary>Yuklash tezligi chegarasi, KiB/s (0 — cheklanmagan).</summary>
+    public int UploadLimitKiBps { get; init; }
+    /// <summary>Yuklab olish tezligi chegarasi, KiB/s (0 — cheklanmagan).</summary>
+    public int DownloadLimitKiBps { get; init; }
+    /// <summary>Cheklov faqat shu soatlarda amal qiladi [From, To) (masalan 9→18 ish vaqti, 22→7 tun). From == To — doim.</summary>
+    public int LimitFromHour { get; init; }
+    public int LimitToHour { get; init; }
     public int ReadAheadMiB { get; init; } = 8;
     public int FlushDelaySeconds { get; init; } = 5;
     public string Language { get; init; } = "uz";
@@ -60,6 +67,10 @@ public sealed record AppConfig
         RetainedCacheMaxGiB = Math.Clamp(RetainedCacheMaxGiB, 0, 4096),
         TrashRetentionDays = Math.Clamp(TrashRetentionDays, 0, 3650),
         KeepVersions = Math.Clamp(KeepVersions, 0, 20),
+        UploadLimitKiBps = Math.Clamp(UploadLimitKiBps, 0, 10_000_000),
+        DownloadLimitKiBps = Math.Clamp(DownloadLimitKiBps, 0, 10_000_000),
+        LimitFromHour = Math.Clamp(LimitFromHour, 0, 23),
+        LimitToHour = Math.Clamp(LimitToHour, 0, 23),
         ReadAheadMiB = Math.Clamp(ReadAheadMiB, 0, 64),
         FlushDelaySeconds = Math.Clamp(FlushDelaySeconds, 0, 3600),
         TotalSizeGiB = Math.Clamp(TotalSizeGiB, 1, 1 << 20),
@@ -69,6 +80,12 @@ public sealed record AppConfig
         Language = Language is "uz" or "en" or "ru" ? Language : "uz",
         DeviceId = DeviceId == Guid.Empty ? Guid.NewGuid() : DeviceId,
     };
+}
+
+public static class AppConfigLimits
+{
+    public static TgDisk.Telegram.LimitSettings ToLimits(this AppConfig c) =>
+        new(c.UploadLimitKiBps * 1024L, c.DownloadLimitKiBps * 1024L, c.LimitFromHour, c.LimitToHour);
 }
 
 public static class AppConfigStore

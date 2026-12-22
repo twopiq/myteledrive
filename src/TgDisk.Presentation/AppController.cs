@@ -42,6 +42,7 @@ public sealed class AppController : ObservableObject
     {
         _paths = paths; Config = config; _env = env; _hosts = hosts; _log = log ?? (_ => { });
         _updates = updates; _currentVersion = currentVersion;
+        TgDisk.Telegram.TransferLimits.Settings = config.ToLimits();
     }
 
     private TgDisk.Updates.ReleaseInfo? _availableUpdate;
@@ -95,6 +96,24 @@ public sealed class AppController : ObservableObject
         LanguageChanged?.Invoke(lang);
     }
     public PortablePaths PathsForUi => _paths;
+
+    /// <summary>
+    /// Sozlamalar oynasidan: qiymatlarni tekshiradi (Normalize), saqlaydi, tezlik cheklovini DARHOL qo'llaydi.
+    /// Qaytaradi: dastur qayta ishga tushirilgandagina kuchga kiradigan o'zgarish bormi.
+    /// </summary>
+    public bool ApplySettings(AppConfig updated)
+    {
+        var old = Config;
+        var n = updated.Normalize() with { DeviceId = old.DeviceId, SchemaVersion = old.SchemaVersion };
+        Config = n;
+        TgDisk.Telegram.TransferLimits.Settings = n.ToLimits();
+        try { AppConfigStore.Save(_paths.Config, n); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _log("Sozlamani saqlab bo'lmadi: " + e.Message); }
+        if (n.Language != old.Language) { Strings.Language = n.Language; LanguageChanged?.Invoke(n.Language); }
+        return n.ChunkSizeMiB != old.ChunkSizeMiB || n.ParallelTransfers != old.ParallelTransfers || n.CacheMaxGiB != old.CacheMaxGiB
+            || n.RetainedCacheMaxGiB != old.RetainedCacheMaxGiB || n.TrashRetentionDays != old.TrashRetentionDays
+            || n.KeepVersions != old.KeepVersions || n.SyncIntervalSeconds != old.SyncIntervalSeconds;
+    }
 
     private AppState _state = AppState.Starting;
     public AppState State { get => _state; private set { if (SetProperty(ref _state, value)) StateChanged?.Invoke(value); } }

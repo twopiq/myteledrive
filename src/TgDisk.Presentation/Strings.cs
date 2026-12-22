@@ -117,6 +117,30 @@ public static class Strings
     public static string RemoteIndexEncrypted => T("Boshqa qurilma indeksi shifrlangan: kalitni tiklang (parol yoki tiklash kaliti).",
         "The other device's index is encrypted: restore the key (password or recovery key).",
         "Индекс другого устройства зашифрован: восстановите ключ (пароль или ключ восстановления).");
+    public static string SetFrom => T("dan", "from", "с");
+    public static string SetTo => T("gacha", "to", "до");
+    public static string SetBtn => T("Sozlamalar", "Settings", "Настройки");
+    public static string SetTitle => T("Sozlamalar", "Settings", "Настройки");
+    public static string SetSpeedGroup => T("Tezlik cheklovi", "Speed limit", "Ограничение скорости");
+    public static string SetUpLimit => T("Yuklash tezligi, KiB/s (0 — cheklanmagan)", "Upload speed, KiB/s (0 = unlimited)", "Скорость отправки, КиБ/с (0 — без ограничений)");
+    public static string SetDownLimit => T("Yuklab olish tezligi, KiB/s (0 — cheklanmagan)", "Download speed, KiB/s (0 = unlimited)", "Скорость загрузки, КиБ/с (0 — без ограничений)");
+    public static string SetHours => T("Cheklov faqat shu soatlarda (boshlanish, tugash)", "Limit applies only during these hours (start, end)", "Ограничение только в эти часы (начало, конец)");
+    public static string SetSpeedHint => T("Soatlar 0–23. Ikkalasi bir xil bo'lsa — cheklov doim amal qiladi. Masalan 9 – 18: ish vaqtida sekin; 22 – 7: faqat tunda.",
+        "Hours 0–23. If both are equal the limit always applies. E.g. 9 – 18: slow during work hours; 22 – 7: only at night.",
+        "Часы 0–23. Если оба равны — ограничение действует всегда. Например 9 – 18: медленно в рабочее время; 22 – 7: только ночью.");
+    public static string SetStorageGroup => T("Saqlash va kesh", "Storage and cache", "Хранение и кэш");
+    public static string SetTrashDays => T("Savatda saqlash, kun (0 — darhol o'chirish)", "Keep in trash, days (0 = delete at once)", "Хранить в корзине, дней (0 — удалять сразу)");
+    public static string SetVersions => T("Saqlanadigan eski versiyalar soni", "Old versions to keep", "Сколько старых версий хранить");
+    public static string SetChunk => T("Bo'lak hajmi, MiB (64–3900)", "Chunk size, MiB (64–3900)", "Размер части, МиБ (64–3900)");
+    public static string SetParallel => T("Parallel yuborish (1–16)", "Parallel transfers (1–16)", "Параллельных передач (1–16)");
+    public static string SetCache => T("Kesh hajmi, GiB", "Cache size, GiB", "Размер кэша, ГиБ");
+    public static string SetRetained => T("Yuklangan fayl nusxalari chegarasi, GiB", "Uploaded-file copies limit, GiB", "Лимит копий загруженных файлов, ГиБ");
+    public static string SetSync => T("Sinxronlash oralig'i, soniya (0 — o'chiq)", "Sync interval, seconds (0 = off)", "Интервал синхронизации, сек (0 — выкл.)");
+    public static string SetSave => T("Saqlash", "Save", "Сохранить");
+    public static string SetCancel => T("Bekor qilish", "Cancel", "Отмена");
+    public static string SetRestartNote => T("Saqlandi. Tezlik cheklovi darhol ishlaydi; qolgan o'zgarishlar dasturni qayta ishga tushirgandan keyin kuchga kiradi.",
+        "Saved. Speed limits apply immediately; other changes take effect after restarting the app.",
+        "Сохранено. Ограничения скорости действуют сразу; остальные изменения — после перезапуска приложения.");
     public static string TrashBtn => T("Savat", "Trash", "Корзина");
     public static string TrashTitle => T("Savat", "Trash", "Корзина");
     public static string TrashEmpty => T("Savat bo'sh.", "Trash is empty.", "Корзина пуста.");

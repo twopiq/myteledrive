@@ -74,3 +74,15 @@ public class TrashViewModelTests : IAsyncDisposable
         try { Directory.Delete(_dir, true); } catch { }
     }
 }
+
+public class SettingsTests
+{
+    [Fact]
+    public void Config_LimitsClamp_AndConvertToBytes()
+    {
+        var c = new AppConfig { UploadLimitKiBps = -1, DownloadLimitKiBps = 512, LimitFromHour = 30, LimitToHour = -3 }.Normalize();
+        Assert.Equal(0, c.UploadLimitKiBps); Assert.Equal(23, c.LimitFromHour); Assert.Equal(0, c.LimitToHour);
+        var l = c.ToLimits();
+        Assert.Equal(512 * 1024L, l.DownloadBytesPerSec);
+    }
+}

@@ -853,17 +853,20 @@ public sealed class DriveEngine : IAsyncDisposable
             fileKey = KeyHierarchy.DeriveFileKey(crypto!.MasterKey, node.Id.ToByteArray(), version);
             plainChunk = _opt.ChunkSize / Block * SegmentCipher.PlainSegment;
         }
-        var plan = enc ? ChunkPlanner.PlanRaw(size, plainChunk) : ChunkPlanner.Plan(size, _opt.ChunkSize);
         var target = await ChannelForUploadAsync(node, ct).ConfigureAwait(false);
+        // davom ettirish: shifrlanmagan katta fayllar uchun avval yuklangan bo'laklar qayta yuklanmaydi. Bo'lak hajmi sozlamasi o'zgargan bo'lsa ham:
+        // yarim yuklangan fayl o'zi boshlangan hajm bilan tugatiladi (yozuvdan yoki kanal caption'laridan aniqlanadi)
+        long chunkSize = _opt.ChunkSize;
+        Dictionary<int, Chunk> done = [];
+        if (!enc && size > _opt.ChunkSize)
+            (chunkSize, done) = await ResolveResumeAsync(node, version, sha, size, target, ct).ConfigureAwait(false);
+        var plan = enc ? ChunkPlanner.PlanRaw(size, plainChunk) : ChunkPlanner.Plan(size, chunkSize);
+        bool resumable = !enc && plan.Count >= 2;
+        if (!resumable) { _partial.Delete(node.Id); done = []; }
         var chunks = new List<Chunk>();
         long uploadedBefore = 0;
-        // davom ettirish: shifrlanmagan ko'p bo'lakli fayllar uchun avval yuklangan bo'laklar qayta yuklanmaydi
-        bool resumable = !enc && plan.Count >= 2;
         long skippedBytes = 0;
-        Dictionary<int, Chunk> done = resumable
-            ? await LoadDoneChunksAsync(node, version, sha, size, target, plan, ct).ConfigureAwait(false) : [];
-        if (!resumable) _partial.Delete(node.Id);
-        PartialUpload Record() => new(node.Id, version, sha, size, _opt.ChunkSize, target.Id, [.. chunks]);
+        PartialUpload Record() => new(node.Id, version, sha, size, chunkSize, target.Id, [.. chunks]);
         try
         {
             foreach (var span in plan)
@@ -950,25 +953,34 @@ public sealed class DriveEngine : IAsyncDisposable
 
     /// <summary>
     /// Shu fayl uchun avval Telegram'ga yuklangan (lekin fayl hali tugallanmagan) bo'laklarni topadi: avval mahalliy yozuv, bo'lmasa kanal tarixidagi
-    /// caption'lar bo'yicha. Fayl o'zgargan bo'lsa (versiya/SHA/hajm/bo'lak o'lchami/kanal) eski bo'laklar kanaldan o'chiriladi.
+    /// caption'lar bo'yicha. Bo'lak hajmi shu bo'laklardan olinadi (joriy sozlama bilan mos bo'lishi shart emas). Fayl o'zgargan bo'lsa
+    /// (versiya/SHA/hajm/kanal) eski bo'laklar kanaldan o'chiriladi. Qaytaradi: davom ettirish uchun bo'lak hajmi va tayyor bo'laklar.
     /// </summary>
-    private async Task<Dictionary<int, Chunk>> LoadDoneChunksAsync(Node node, int version, string sha, long size, ChannelRef target,
-        IReadOnlyList<ChunkSpan> plan, CancellationToken ct)
+    private async Task<(long ChunkSize, Dictionary<int, Chunk> Done)> ResolveResumeAsync(Node node, int version, string sha, long size,
+        ChannelRef target, CancellationToken ct)
     {
         var result = new Dictionary<int, Chunk>();
+        long chunkSize = _opt.ChunkSize;
         var rec = _partial.Load(node.Id);
-        if (rec is not null && !(rec.Version == version && rec.Sha256 == sha && rec.Size == size && rec.ChunkSize == _opt.ChunkSize && rec.ChannelId == target.Id))
+        if (rec is not null && !(rec.Version == version && rec.Sha256 == sha && rec.Size == size && rec.ChannelId == target.Id && rec.ChunkSize > 0))
         {
             Log?.Invoke("Yuklash: fayl o'zgargan — oldingi yarim bo'laklar o'chirilmoqda.");
             await DiscardRecordAsync(rec).ConfigureAwait(false);
             rec = null;
         }
-        var candidates = rec?.Chunks ?? [];
-        if (rec is null)
+        List<Chunk> candidates;
+        if (rec is not null) { candidates = rec.Chunks; chunkSize = rec.ChunkSize; }
+        else
         {
-            candidates = await DiscoverOrphansAsync(node, version, sha, size, target, plan, ct).ConfigureAwait(false);
-            if (candidates.Count > 0) Log?.Invoke($"Yuklash: kanaldan {candidates.Count} ta oldin yuklangan bo'lak topildi.");
+            long inferred;
+            (candidates, inferred) = await DiscoverOrphansAsync(node, version, sha, size, target, ct).ConfigureAwait(false);
+            if (candidates.Count > 0)
+            {
+                chunkSize = inferred;
+                Log?.Invoke($"Yuklash: kanaldan {candidates.Count} ta oldin yuklangan bo'lak topildi (bo'lak hajmi {inferred / 1048576} MiB).");
+            }
         }
+        var plan = ChunkPlanner.Plan(size, chunkSize);
         if (candidates.Count > 0)
         {
             var alive = await _policy.ExecuteAsync(() => _tg.GetExistingMessageIdsAsync(target, [.. candidates.Select(c => c.MessageId)], ct), ct).ConfigureAwait(false);
@@ -979,40 +991,55 @@ public sealed class DriveEngine : IAsyncDisposable
                 if (alive.Contains(c.MessageId) && c.Offset == sp.Offset && c.Length == sp.Length) result[c.Index] = c;
             }
         }
+        if (result.Count == 0) chunkSize = _opt.ChunkSize; // tayyor bo'lak yo'q: joriy sozlama bilan boshlanadi
         // bo'sh yozuv saqlanmaydi: topilmagan bo'lsa keyingi urinishda kanal yana qidiriladi
-        if (result.Count > 0) _partial.Save(new PartialUpload(node.Id, version, sha, size, _opt.ChunkSize, target.Id, [.. result.Values.OrderBy(c => c.Index)]));
-        return result;
+        if (result.Count > 0) _partial.Save(new PartialUpload(node.Id, version, sha, size, chunkSize, target.Id, [.. result.Values.OrderBy(c => c.Index)]));
+        return (chunkSize, result);
     }
 
-    /// <summary>Mahalliy yozuv yo'q (masalan, dastur o'chirib qayta o'rnatilgan): shu fayl bo'laklarini kanal tarixidan caption bo'yicha izlaydi.</summary>
-    private async Task<List<Chunk>> DiscoverOrphansAsync(Node node, int version, string sha, long size, ChannelRef target,
-        IReadOnlyList<ChunkSpan> plan, CancellationToken ct)
+    /// <summary>Mahalliy yozuv yo'q (masalan, dastur o'chirib qayta o'rnatilgan): shu fayl bo'laklarini kanal tarixidan caption bo'yicha izlaydi va bo'lak hajmini aniqlaydi.</summary>
+    private async Task<(List<Chunk> Chunks, long ChunkSize)> DiscoverOrphansAsync(Node node, int version, string sha, long size, ChannelRef target,
+        CancellationToken ct)
     {
-        var found = new Dictionary<int, (Chunk Chunk, int Id)>();
-        var dupes = new List<int>();
         // yetim bo'laklar indeksdagi xabarlardan eski bo'lishi mumkin (keyin boshqa fayl yuklangan): tarix BOSHIDAN ko'riladi
+        var all = new List<(CaptionHeader H, ChannelMessage M)>();
         var fid = node.Id.ToString("N");
         try
         {
             await foreach (var m in _tg.ReadHistoryAsync(target, 0, ct).ConfigureAwait(false))
             {
                 var h = CaptionHeader.TryParse(m.Caption);
-                if (h is null || m.Document is null || h.Fid != fid || h.Ver != version || h.Sha256 != sha || h.Size != size || h.Enc != 0 || h.Parts != plan.Count) continue;
-                int idx = h.Part - 1;
-                if (idx < 0 || idx >= plan.Count || h.Off != plan[idx].Offset || h.Len != plan[idx].Length) continue;
-                var l = m.Document;
-                var ch = new Chunk(idx, h.Off, h.Len, target.Id, m.Id, l.DocumentId, l.AccessHash, l.FileReference, l.DcId);
-                if (found.TryGetValue(idx, out var prev)) { dupes.Add(prev.Id); }
-                found[idx] = (ch, m.Id); // eng yangisi saqlanadi
+                if (h is null || m.Document is null || h.Fid != fid || h.Ver != version || h.Sha256 != sha || h.Size != size || h.Enc != 0 || h.Parts < 2) continue;
+                all.Add((h, m));
             }
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             Log?.Invoke("Yuklash: kanal tarixini o'qib bo'lmadi, bo'laklar boshidan yuklanadi: " + e.Message);
-            return [];
+            return ([], _opt.ChunkSize);
         }
-        if (dupes.Count > 0) await TryDeleteAsync(target, dupes).ConfigureAwait(false);
-        return [.. found.Values.Select(v => v.Chunk).OrderBy(c => c.Index)];
+        // bo'lak hajmi: 1-bo'lak uzunligi yoki Off/(Part-1); faqat shu hajm bilan tuzilgan reja caption'dagi Parts ga mos bo'lsa qabul qilinadi
+        foreach (var grp in all.GroupBy(x => x.H.Part == 1 ? x.H.Len : x.H.Off / (x.H.Part - 1)).OrderByDescending(g => g.Count()))
+        {
+            long cs = grp.Key;
+            if (cs <= 0 || cs % Block != 0) continue;
+            var plan = ChunkPlanner.Plan(size, cs);
+            var found = new Dictionary<int, (Chunk Chunk, int Id)>();
+            var dupes = new List<int>();
+            foreach (var (h, m) in grp)
+            {
+                int idx = h.Part - 1;
+                if (h.Parts != plan.Count || idx < 0 || idx >= plan.Count || h.Off != plan[idx].Offset || h.Len != plan[idx].Length) continue;
+                var l = m.Document!;
+                var ch = new Chunk(idx, h.Off, h.Len, target.Id, m.Id, l.DocumentId, l.AccessHash, l.FileReference, l.DcId);
+                if (found.TryGetValue(idx, out var prev)) dupes.Add(prev.Id);
+                found[idx] = (ch, m.Id); // eng yangisi saqlanadi
+            }
+            if (found.Count == 0) continue;
+            if (dupes.Count > 0) await TryDeleteAsync(target, dupes).ConfigureAwait(false);
+            return ([.. found.Values.Select(v => v.Chunk).OrderBy(c => c.Index)], cs);
+        }
+        return ([], _opt.ChunkSize);
     }
 
     private async Task DiscardRecordAsync(PartialUpload rec)

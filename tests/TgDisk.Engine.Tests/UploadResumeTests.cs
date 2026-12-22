@@ -191,3 +191,41 @@ public class ChunkSizeChangeTests
         Assert.Equal(d, await e.ReadAllAsync(n.Id, d.Length));
     }
 }
+
+public class ResumeAfterChunkSizeChangeTests
+{
+    private static int Count(Env e) => e.Tg.ReadHistoryAsync(e.Ch, 0, default).ToBlockingEnumerable().Count();
+
+    private static async Task<(Node, byte[])> InterruptAsync(Env e)
+    {
+        e.Engine.PauseQueue();
+        var d = RandomNumberGenerator.GetBytes(5 * 1024 * 1024); // 2 MiB bo'lak => 3 bo'lak
+        var n = await e.PutAsync(@"\iso.bin", d);
+        int calls = 0;
+        e.Tg.UploadGate = ct => Interlocked.Increment(ref calls) >= 3 ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
+        e.Engine.ResumeQueue();
+        for (int i = 0; i < 500 && !(Count(e) == 2 && e.Engine.GetUploadQueue() is [{ State: UploadItemState.Uploading }]); i++) await Task.Delay(20);
+        e.Engine.PauseUpload(n.Id);
+        for (int i = 0; i < 500 && !(e.Engine.GetUploadQueue() is [{ State: UploadItemState.Paused }]); i++) await Task.Delay(20);
+        return (n, d);
+    }
+
+    [Theory]
+    [InlineData(false)] // mahalliy yozuv bor
+    [InlineData(true)]  // yozuv yo'qolgan: kanal caption'laridan aniqlanadi
+    public async Task Resume_UsesOriginalChunkSize_EvenIfSettingChanged(bool deleteRecord)
+    {
+        await using var e = await Env.CreateAsync(chunk: 2 * Env.MiB);
+        var (n, d) = await InterruptAsync(e);
+        await e.Engine.DisposeAsync();
+        if (deleteRecord) Directory.Delete(Path.Combine(e.Dir, "outbox.txt.partial"), true);
+        await Env.CreateAsync(reuse: e, chunk: 3 * Env.MiB); // sozlama o'zgardi
+        int uploads = 0;
+        e.Tg.UploadGate = _ => { Interlocked.Increment(ref uploads); return Task.CompletedTask; };
+        e.Engine.ResumeUpload(n.Id);
+        for (int i = 0; i < 500 && e.Engine.GetUploadQueue().Count > 0; i++) await Task.Delay(20);
+        Assert.Equal(1, uploads);   // faqat qolgan bo'lak
+        Assert.Equal(3, Count(e));  // eski hajm (2 MiB) bilan tugatildi, dublikat yo'q
+        Assert.Equal(d, await e.ReadAllAsync(n.Id, d.Length));
+    }
+}

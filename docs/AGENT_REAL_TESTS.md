@@ -93,3 +93,13 @@ Sababi isbotlanmagan. Tajribalar (har birida 20 MiB tasodifiy fayl, T: ga ko'chi
 4. Shu kompyuterdan Telegram Desktop bilan bir xil 20 MiB faylni xuddi shu kanalga yuboring — qancha vaqt? (Tarmoq/provayder chegarasini ajratadi.)
 5. Imkon bo'lsa, boshqa tarmoq (telefon hotspot) yoki VPN bilan 4-tajribani takrorlang.
 Natijani jadvalda bering; sabab haqida taxmin qilmang, faqat o'lchovlarni.
+
+## T11. Yangi funksiyalar (Bosqich 1–2, commit 4dbb2c4)
+Kanal bo'sh bo'lishi kerak. Har qadamda holatni va `registro.log` ni tekshiring.
+
+- **T11.1 Diskni tekshirish:** T: ga 3 ta fayl (biri >128 MiB) yuklang, yuklanib bo'lgach asosiy oynada "Diskni tekshirish" bosing. Kutilgan: "Hammasi joyida: 3 ta fayl". Keyin Telegram kanalida bitta bo'lak xabarini qo'lda o'chiring (yoki ruxsat bo'lmasa shu qadamni o'tkazib yuboring va yozing) va qayta tekshiring: muammoli fayl yo'li chiqishi kerak.
+- **T11.2 Savat:** T: dagi faylni Explorer'da o'chiring. Kutilgan: T: dan yo'qoladi, "Savat" oynasida ko'rinadi, Telegram kanalida xabarlari QOLADI. "Tiklash" → fayl T: da qaytadi va o'qiladi (SHA256 mos). Yana o'chirib "Butunlay o'chirish" → xabarlar kanaldan yo'qoladi. Nom band bo'lgandagi "(tiklandi)" qo'shimchasini ham sinang.
+- **T11.3 Versiyalar:** T: dagi faylni (masalan txt) 3 marta o'zgartirib saqlang (har safar yuklanib bo'lguncha kuting). Fayl menejerida faylni tanlab "Versiyalar" oching: 2–3 ta eski versiya ko'rinsin. Eskisini tiklang va T: dan o'qib mazmunini tekshiring. 4-marta o'zgartirgach eng eski versiya xabarlari kanaldan o'chishi kerak.
+- **T11.4 Eski testlar regressiyasi:** T1, T4, T6, T9 (pauza/davom/chiqish/qayta ishga tushirish) qisqa variantda.
+- **T11.5 FLOOD_WAIT ko'rinishi:** o'zi chaqirib bo'lmaydi; agar jurnalda FLOOD_WAIT bo'lsa, shu paytda asosiy oynada "Telegram … soniya kutdirmoqda" yozuvi ko'ringanini yozing.
+- Oxirida T: va kanalni yana tozalang (savatni ham bo'shating), hisobot: `reports/real-tests/<sana>-0.1.7-yangi-funksiyalar.md`.

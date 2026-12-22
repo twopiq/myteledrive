@@ -902,26 +902,32 @@ public sealed class DriveEngine : IAsyncDisposable
         bool enc = crypto is { EncryptNew: true };
         byte[]? prefix = null, fileKey = null;
         long plainChunk = _opt.ChunkSize;
+        string? keyCheck = null;
         if (enc)
         {
             prefix = RandomNumberGenerator.GetBytes(SegmentCipher.PrefixSize);
             fileKey = KeyHierarchy.DeriveFileKey(crypto!.MasterKey, node.Id.ToByteArray(), version);
+            keyCheck = Convert.ToHexString(SHA256.HashData(fileKey))[..16];
             plainChunk = _opt.ChunkSize / Block * SegmentCipher.PlainSegment;
         }
         var target = await ChannelForUploadAsync(node, ct).ConfigureAwait(false);
         // davom ettirish: shifrlanmagan katta fayllar uchun avval yuklangan bo'laklar qayta yuklanmaydi. Bo'lak hajmi sozlamasi o'zgargan bo'lsa ham:
         // yarim yuklangan fayl o'zi boshlangan hajm bilan tugatiladi (yozuvdan yoki kanal caption'laridan aniqlanadi)
-        long chunkSize = _opt.ChunkSize;
+        long chunkSize = enc ? plainChunk : _opt.ChunkSize;
         Dictionary<int, Chunk> done = [];
-        if (!enc && size > _opt.ChunkSize)
-            (chunkSize, done) = await ResolveResumeAsync(node, version, sha, size, target, ct).ConfigureAwait(false);
-        var plan = enc ? ChunkPlanner.PlanRaw(size, plainChunk) : ChunkPlanner.Plan(size, chunkSize);
-        bool resumable = !enc && plan.Count >= 2;
+        if (size > chunkSize)
+        {
+            byte[]? resumedPrefix;
+            (chunkSize, done, resumedPrefix) = await ResolveResumeAsync(node, version, sha, size, target, enc, chunkSize, prefix, keyCheck, ct).ConfigureAwait(false);
+            if (enc && done.Count > 0 && resumedPrefix is not null) prefix = resumedPrefix; // tayyor bo'laklar shu nonce bilan shifrlangan
+        }
+        var plan = enc ? ChunkPlanner.PlanRaw(size, chunkSize) : ChunkPlanner.Plan(size, chunkSize);
+        bool resumable = plan.Count >= 2;
         if (!resumable) { _partial.Delete(node.Id); done = []; }
         var chunks = new List<Chunk>();
         long uploadedBefore = 0;
         long skippedBytes = 0;
-        PartialUpload Record() => new(node.Id, version, sha, size, chunkSize, target.Id, [.. chunks]);
+        PartialUpload Record() => new(node.Id, version, sha, size, chunkSize, target.Id, [.. chunks], enc ? prefix : null, keyCheck);
         try
         {
             foreach (var span in plan)
@@ -962,8 +968,8 @@ public sealed class DriveEngine : IAsyncDisposable
         }
         catch
         {
-            // shifrlanmagan: tayyor bo'laklar SAQLANADI (yozuv _partial'da) — keyingi urinish faqat yetishmaganini yuklaydi.
-            // shifrlangan: davom ettirish yo'q, yarim bo'laklar tozalanadi
+            // tayyor bo'laklar SAQLANADI (yozuv _partial'da; shifrlangan bo'lsa nonce prefiksi bilan) — keyingi urinish faqat yetishmaganini yuklaydi.
+            // faqat bitta bo'lakli (davom ettirib bo'lmaydigan) fayl yarim yuklangan bo'lsa tozalanadi
             if (!resumable) await TryDeleteAsync(target, chunks.Where(c => !done.ContainsKey(c.Index)).Select(c => c.MessageId).ToList()).ConfigureAwait(false);
             throw;
         }
@@ -1012,13 +1018,15 @@ public sealed class DriveEngine : IAsyncDisposable
     /// caption'lar bo'yicha. Bo'lak hajmi shu bo'laklardan olinadi (joriy sozlama bilan mos bo'lishi shart emas). Fayl o'zgargan bo'lsa
     /// (versiya/SHA/hajm/kanal) eski bo'laklar kanaldan o'chiriladi. Qaytaradi: davom ettirish uchun bo'lak hajmi va tayyor bo'laklar.
     /// </summary>
-    private async Task<(long ChunkSize, Dictionary<int, Chunk> Done)> ResolveResumeAsync(Node node, int version, string sha, long size,
-        ChannelRef target, CancellationToken ct)
+    private async Task<(long ChunkSize, Dictionary<int, Chunk> Done, byte[]? Prefix)> ResolveResumeAsync(Node node, int version, string sha, long size,
+        ChannelRef target, bool enc, long defaultChunk, byte[]? newPrefix, string? keyCheck, CancellationToken ct)
     {
         var result = new Dictionary<int, Chunk>();
-        long chunkSize = _opt.ChunkSize;
+        long chunkSize = defaultChunk;
         var rec = _partial.Load(node.Id);
-        if (rec is not null && !(rec.Version == version && rec.Sha256 == sha && rec.Size == size && rec.ChannelId == target.Id && rec.ChunkSize > 0))
+        // shifrlangan yozuv faqat nonce prefiksi bor va kalit barmoq izi mos bo'lsa yaroqli; ochiq yozuv — prefiks yo'q bo'lsa
+        bool kindOk = rec is null || (enc ? rec.NoncePrefix is { Length: SegmentCipher.PrefixSize } && rec.KeyCheck == keyCheck && rec.ChunkSize % SegmentCipher.PlainSegment == 0 : rec.NoncePrefix is null);
+        if (rec is not null && !(kindOk && rec.Version == version && rec.Sha256 == sha && rec.Size == size && rec.ChannelId == target.Id && rec.ChunkSize > 0))
         {
             Log?.Invoke("Yuklash: fayl o'zgargan — oldingi yarim bo'laklar o'chirilmoqda.");
             await DiscardRecordAsync(rec).ConfigureAwait(false);
@@ -1026,6 +1034,7 @@ public sealed class DriveEngine : IAsyncDisposable
         }
         List<Chunk> candidates;
         if (rec is not null) { candidates = rec.Chunks; chunkSize = rec.ChunkSize; }
+        else if (enc) candidates = []; // shifrlangan: kanal caption'lari nonce haqida ma'lumot bermaydi, faqat mahalliy yozuv bilan davom ettiriladi
         else
         {
             long inferred;
@@ -1036,7 +1045,7 @@ public sealed class DriveEngine : IAsyncDisposable
                 Log?.Invoke($"Yuklash: kanaldan {candidates.Count} ta oldin yuklangan bo'lak topildi (bo'lak hajmi {inferred / 1048576} MiB).");
             }
         }
-        var plan = ChunkPlanner.Plan(size, chunkSize);
+        var plan = enc ? ChunkPlanner.PlanRaw(size, chunkSize) : ChunkPlanner.Plan(size, chunkSize);
         if (candidates.Count > 0)
         {
             var alive = await _policy.ExecuteAsync(() => _tg.GetExistingMessageIdsAsync(target, [.. candidates.Select(c => c.MessageId)], ct), ct).ConfigureAwait(false);
@@ -1047,10 +1056,11 @@ public sealed class DriveEngine : IAsyncDisposable
                 if (alive.Contains(c.MessageId) && c.Offset == sp.Offset && c.Length == sp.Length) result[c.Index] = c;
             }
         }
-        if (result.Count == 0) chunkSize = _opt.ChunkSize; // tayyor bo'lak yo'q: joriy sozlama bilan boshlanadi
+        if (result.Count == 0) chunkSize = defaultChunk; // tayyor bo'lak yo'q: joriy sozlama bilan boshlanadi
         // bo'sh yozuv saqlanmaydi: topilmagan bo'lsa keyingi urinishda kanal yana qidiriladi
-        if (result.Count > 0) _partial.Save(new PartialUpload(node.Id, version, sha, size, chunkSize, target.Id, [.. result.Values.OrderBy(c => c.Index)]));
-        return (chunkSize, result);
+        var prefix = result.Count > 0 && enc ? rec!.NoncePrefix : newPrefix;
+        if (result.Count > 0) _partial.Save(new PartialUpload(node.Id, version, sha, size, chunkSize, target.Id, [.. result.Values.OrderBy(c => c.Index)], enc ? prefix : null, enc ? keyCheck : null));
+        return (chunkSize, result, prefix);
     }
 
     /// <summary>Mahalliy yozuv yo'q (masalan, dastur o'chirib qayta o'rnatilgan): shu fayl bo'laklarini kanal tarixidan caption bo'yicha izlaydi va bo'lak hajmini aniqlaydi.</summary>

@@ -91,3 +91,81 @@ public class EncryptionDisableCleanupTests
         Assert.Equal(31_000, e.Engine.Stat(@"\a.bin")!.Size);
     }
 }
+
+public class EncryptedResumeTests
+{
+    private static int Count(Env e) => e.Tg.ReadHistoryAsync(e.Ch, 0, default).ToBlockingEnumerable().Count();
+
+    private static async Task WaitFor(Func<bool> cond, int ms = 10_000)
+    {
+        for (int i = 0; i < ms / 20 && !cond(); i++) await Task.Delay(20);
+        Assert.True(cond(), "kutilgan holat yuz bermadi");
+    }
+
+    private static async Task<(TgDisk.Core.Models.Node Node, byte[] Data)> InterruptedAsync(Env e)
+    {
+        e.Engine.PauseQueue();
+        var d = RandomNumberGenerator.GetBytes(5 * 1024 * 1024); var n = await e.PutAsync(@"\iso.bin", d);
+        int calls = 0;
+        e.Tg.UploadGate = ct => Interlocked.Increment(ref calls) >= 3 ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
+        e.Engine.ResumeQueue();
+        await WaitFor(() => Count(e) == 2 && e.Engine.GetUploadQueue() is [{ State: UploadItemState.Uploading }]);
+        e.Engine.PauseUpload(n.Id);
+        await WaitFor(() => e.Engine.GetUploadQueue() is [{ State: UploadItemState.Paused }]);
+        return (n, d);
+    }
+
+    [Fact]
+    public async Task Encrypted_Upload_ResumesWithMissingChunkOnly_AfterPause()
+    {
+        await using var e = await Env.CreateAsync();
+        e.Engine.Crypto = new EngineCrypto(RandomNumberGenerator.GetBytes(32), true);
+        var (n, d) = await InterruptedAsync(e);
+        Assert.Equal(2, Count(e));
+        Assert.InRange(e.Engine.GetUploadQueue()[0].Fraction, 0.5, 0.95);
+
+        int uploads = 0;
+        e.Tg.UploadGate = _ => { Interlocked.Increment(ref uploads); return Task.CompletedTask; };
+        e.Engine.ResumeUpload(n.Id);
+        await WaitFor(() => e.Engine.GetUploadQueue().Count == 0);
+        Assert.Equal(1, uploads);
+        Assert.Equal(3, Count(e));
+        Assert.True(e.Meta.Get(n.Id)!.Current!.Encrypted);
+        Assert.Equal(d, await e.ReadAllAsync(n.Id, d.Length));      // barcha bo'laklar bitta nonce bilan: butun fayl to'g'ri ochiladi
+    }
+
+    [Fact]
+    public async Task Encrypted_Resume_AfterRestart_WithSameKey_Works()
+    {
+        await using var e = await Env.CreateAsync();
+        var master = RandomNumberGenerator.GetBytes(32);
+        e.Engine.Crypto = new EngineCrypto(master, true);
+        var (n, d) = await InterruptedAsync(e);
+        await e.Engine.DisposeAsync(); await Env.CreateAsync(reuse: e);
+        e.Engine.Crypto = new EngineCrypto(master, true);
+        int uploads = 0;
+        e.Tg.UploadGate = _ => { Interlocked.Increment(ref uploads); return Task.CompletedTask; };
+        e.Engine.ResumeUpload(n.Id);
+        await WaitFor(() => e.Engine.GetUploadQueue().Count == 0);
+        Assert.Equal(1, uploads);
+        Assert.Equal(d, await e.ReadAllAsync(n.Id, d.Length));
+    }
+
+    [Fact]
+    public async Task Encrypted_Resume_WithDifferentKey_RestartsFromScratch_NoOrphans()
+    {
+        await using var e = await Env.CreateAsync();
+        e.Engine.Crypto = new EngineCrypto(RandomNumberGenerator.GetBytes(32), true);
+        var (n, d) = await InterruptedAsync(e);
+        await e.Engine.DisposeAsync(); await Env.CreateAsync(reuse: e);
+        var newMaster = RandomNumberGenerator.GetBytes(32);
+        e.Engine.Crypto = new EngineCrypto(newMaster, true);        // kalit almashgan (shifrlash o'chirilib qayta yoqilgan)
+        int uploads = 0;
+        e.Tg.UploadGate = _ => { Interlocked.Increment(ref uploads); return Task.CompletedTask; };
+        e.Engine.ResumeUpload(n.Id);
+        await WaitFor(() => e.Engine.GetUploadQueue().Count == 0);
+        Assert.Equal(3, uploads);                                   // eski bo'laklar yaroqsiz: hammasi qayta yuklandi
+        Assert.Equal(3, Count(e));                                  // eskilari kanaldan o'chirildi
+        Assert.Equal(d, await e.ReadAllAsync(n.Id, d.Length));
+    }
+}

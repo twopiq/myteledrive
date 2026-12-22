@@ -5,9 +5,13 @@ namespace TgDisk.Engine;
 
 /// <summary>
 /// Tugallanmagan yuklash holati: fayl bo'laklaridan qaysilari Telegram'ga allaqachon yuborilgani. Dastur yopilsa, tarmoq uzilsa yoki
-/// foydalanuvchi to'xtatsa, yuklash shu yerdan davom etadi (tayyor bo'laklar kanaldan O'CHIRILMAYDI). Faqat shifrlanmagan fayllar uchun.
+/// foydalanuvchi to'xtatsa, yuklash shu yerdan davom etadi (tayyor bo'laklar kanaldan O'CHIRILMAYDI). Shifrlangan fayllar uchun nonce prefiksi va kalit barmoq izi ham saqlanadi.
 /// </summary>
-public sealed record PartialUpload(Guid NodeId, int Version, string Sha256, long Size, long ChunkSize, long ChannelId, List<Chunk> Chunks);
+public sealed record PartialUpload(Guid NodeId, int Version, string Sha256, long Size, long ChunkSize, long ChannelId, List<Chunk> Chunks,
+    /// <summary>Faqat shifrlangan yuklash uchun: shu fayl versiyasining nonce prefiksi (maxfiy emas; tayyor bo'laklar bilan bir xil bo'lishi shart).</summary>
+    byte[]? NoncePrefix = null,
+    /// <summary>Faqat shifrlangan yuklash uchun: fayl kalitining qisqa barmoq izi (kalit almashgan bo'lsa eski bo'laklar ishlatilmaydi). Kalitning o'zi saqlanmaydi.</summary>
+    string? KeyCheck = null);
 
 public sealed class PartialUploadStore(string dir)
 {

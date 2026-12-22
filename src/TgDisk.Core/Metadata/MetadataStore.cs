@@ -249,6 +249,23 @@ public sealed class MetadataStore : IDisposable
                 .OrderByDescending(n => n.Kind == NodeKind.Folder).ThenBy(n => n.Name, StringComparer.CurrentCultureIgnoreCase).Take(limit).ToList();
     }
 
+    /// <summary>Shifrlangan eski versiyalari (tarix) bor yoki savatdagi shifrlangan fayllar: shifrlash o'chirilganda ularni o'qib bo'lmay qoladi.</summary>
+    public IReadOnlyList<Node> WithEncryptedLeftovers()
+    {
+        lock (_gate) return _nodes.Values.Where(n => (n.Deleted && n.Current is { Encrypted: true }) || (n.History?.Any(v => v.Encrypted) == true)).ToList();
+    }
+
+    /// <summary>Tarixdan berilgan versiyalarni olib tashlaydi.</summary>
+    public void DropHistory(Guid id, Func<FileVersion, bool> predicate)
+    {
+        lock (_gate)
+        {
+            var n = _nodes.GetValueOrDefault(id); if (n?.History is null) return;
+            var left = n.History.Where(v => !predicate(v)).ToList();
+            Update(n with { History = left.Count == 0 ? null : left });
+        }
+    }
+
     /// <summary>O'chirilgan (tombstone ham) tugunni qaytaradi.</summary>
     public Node? GetAny(Guid id) { lock (_gate) return _nodes.GetValueOrDefault(id); }
 

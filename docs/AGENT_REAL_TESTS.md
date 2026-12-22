@@ -114,3 +114,15 @@ Kanal bo'sh bo'lishi kerak; oxirida T: va kanalni tozalang.
 - **T12.5 Soat jadvali:** Yuklash chegarasi 512 KiB/s, soatlar: hozirgi soatdan KEYINGI soat (masalan hozir 14:xx bo'lsa 16 – 17) → cheklov hozir amal qilmasligi kerak (tezlik oshiq). Keyin soatlarni hozirgi soatni qamrab oladigan qiling (hozir 14 bo'lsa 13 – 15) → cheklov amal qilsin. Oxirida cheklovlarni 0 va soatlarni 0 – 0 ga qaytaring.
 - **T12.6 Regressiya (qisqa):** T9 (pauza/chiqish/davom), T11.2 (savat), T11.3 (versiyalar), "Diskni tekshirish".
 - Hisobot: `reports/real-tests/<sana>-0.1.8-bosqich3.md` (versiya 0.1.8, `publish.ps1 -Version 0.1.8`).
+
+## T13. Bosqich 4: shifrlash (versiya 0.1.9)
+Muhim: bu testda tiklash kaliti hisobotga YOZILMASIN (faqat "ko'rsatildi, 64 belgi" deb yozing). Test parolini `Test-parol-123` qiling. Tugagach shifrlash o'chirilgan holda qoldirilsin.
+
+- **T13.1 Yoqish:** "Shifrlash…" tugmasi (Mounted holatda faol). Qisqa parol (<8) rad etilsin; mos kelmagan takror rad etilsin; to'g'ri parol bilan yoqilsin → tiklash kaliti ko'rinsin, holat "Shifrlash yoqilgan ✔".
+- **T13.2 Yangi fayl shifrlanadi:** T: ga 20 MiB va 1 KiB fayl yuklang (SHA256 yozing). Jurnalda yuklash tugagani va T: dan qayta o'qiganda SHA256 mos kelishi. Telegram kanalida xabar fayl nomi/tarkibi ochiq ko'rinmasligi (agar Telegram oynasi ochiq bo'lsa; bo'lmasa yozing).
+- **T13.3 Qayta ishga tushirish:** GUI "Chiqish" → qayta kirish → shifrlangan fayllar o'qiladi (SHA256), shifrlash holati saqlangan.
+- **T13.4 Savat + versiyalar (shifrlangan):** faylni o'chirib Savatdan tiklang (o'qiladi); faylni 2 marta o'zgartiring, "Versiyalar" dan eskisini tiklang (o'qiladi). "Diskni tekshirish" muammosiz.
+- **T13.5 Parol:** noto'g'ri joriy parol bilan almashtirish rad etilsin; to'g'ri bilan almashsin; "Tiklash kalitini ko'rsatish" yangi parol bilan ishlasin.
+- **T13.6 Pauza (shifrlangan):** 150 MiB faylni yuklash paytida pauza → chiqish → qayta kirish → davom: shifrlangan fayl davom etmasdan BOSHIDAN yuklanishi kutiladi (bu cheklov). Oxirida SHA256 mos bo'lishi shart. Kanalda ortiqcha eski bo'laklar qolmasligi kerak (jurnal).
+- **T13.7 O'chirish:** "Shifrlashni o'chirish" → tasdiq → parol → hammasi ochiq holatda qayta yuklanadi, T: dagi fayllar o'qiladi (SHA256), Savat va Versiyalar bo'sh, holat "Shifrlash o'chiq".
+- Hisobot: `reports/real-tests/<sana>-0.1.9-shifrlash.md`.

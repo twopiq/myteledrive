@@ -1155,6 +1155,22 @@ public sealed class DriveEngine : IAsyncDisposable
         _meta.ClearContent(n.Id);
     }
 
+    /// <summary>
+    /// Shifrlash o'chirilayotganda: kalit yo'qolgach o'qib bo'lmaydigan shifrlangan eski versiyalar va savatdagi shifrlangan fayllar
+    /// Telegram'dan o'chiriladi. Qaytaradi: tozalangan elementlar soni.
+    /// </summary>
+    public async Task<int> PurgeEncryptedLeftoversAsync(CancellationToken ct = default)
+    {
+        int c = 0;
+        foreach (var n in _meta.WithEncryptedLeftovers())
+        {
+            if (n.Deleted && n.Current is { Encrypted: true }) { await PurgeNodeAsync(n, ct).ConfigureAwait(false); c++; continue; }
+            foreach (var v in (n.History ?? []).Where(v => v.Encrypted).ToList()) { await DeleteVersionMessagesAsync(v, ct).ConfigureAwait(false); c++; }
+            _meta.DropHistory(n.Id, v => v.Encrypted);
+        }
+        return c;
+    }
+
     // ---------------- savat va versiyalar ----------------
 
     /// <summary>Savatdagi fayllar (eng yangi o'chirilgani birinchi).</summary>

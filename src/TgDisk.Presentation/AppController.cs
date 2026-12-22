@@ -235,8 +235,7 @@ public sealed class AppController : ObservableObject
             _engine.Exclude = new ExcludeMatcher(Config.ExcludePatterns);
             _engine.FolderChannels = Config.FolderChannels;
             _engine.ChannelTitlePrefix = Config.ControlChannelTitle;
-            // Shifrlash UI vaqtincha olib tashlangan: yangi fayllar shifrlanmaydi; avval shifrlangan fayllar (kalit vault'da bo'lsa) o'qilaveradi.
-            if (master is not null) _engine.Crypto = new EngineCrypto(master, false);
+            if (master is not null) _engine.Crypto = new EngineCrypto(master, _vault!.Get(KeyEncryptNew) != "0");
             _sync = new IndexSync(_meta, _gateway, channel, Config.DeviceId, new FloodPolicy(log: _log))
             {
                 Protector = master is null ? null : new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master)),
@@ -346,6 +345,7 @@ public sealed class AppController : ObservableObject
         var left = _meta.LiveFilesWithContent().Count(n => n.Current!.Encrypted && n.Size > 0);
         if (left > 0) throw new IOException($"{left} ta fayl hali shifrlangan holda — shifrlash o'chirilmadi (qayta urinib ko'ring).");
 
+        await _engine.PurgeEncryptedLeftoversAsync(ct).ConfigureAwait(false); // kalitsiz o'qib bo'lmaydigan eski versiyalar/savat
         _engine.Crypto = null;
         _meta.SetProtector(null);
         if (_sync is not null) { _sync.Protector = null; _sync.Bundle = null; }

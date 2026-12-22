@@ -9,7 +9,7 @@ public sealed record AppConfig
     public int SchemaVersion { get; init; } = 1;
     public Guid DeviceId { get; init; } = Guid.NewGuid();
     public string DriveLetter { get; init; } = "T:";
-    public int ChunkSizeMiB { get; init; } = 512;
+    public int ChunkSizeMiB { get; init; } = 128;
     /// <summary>Bir vaqtda yuboriladigan 512 KiB qismlar soni (IDM'dagi "ulanishlar" kabi). 1..10; Telegram FLOOD_WAIT bersa, kamaytiring.</summary>
     public int ParallelTransfers { get; init; } = 10;
     /// <summary>Telegram'ga yuklanmaydigan fayl nomlari (glob: * va ?). Vaqtinchalik fayllar (Office, brauzer, tizim) shu yerda.</summary>
@@ -48,7 +48,8 @@ public sealed record AppConfig
     public AppConfig Normalize() => this with
     {
         DriveLetter = Drive.IsMatch(DriveLetter ?? "") ? DriveLetter!.ToUpperInvariant() : "T:",
-        ChunkSizeMiB = Math.Clamp(ChunkSizeMiB, 256, 3900),
+        // 512 — eski standart qiymat: bitta bo'lak pauza/uzilishda boshidan yuklanadi, shuning uchun 128 ga o'tkaziladi
+        ChunkSizeMiB = Math.Clamp(ChunkSizeMiB == 512 ? 128 : ChunkSizeMiB, 64, 3900),
         ParallelTransfers = Math.Clamp(ParallelTransfers, 1, 16),
         ExcludePatterns = (ExcludePatterns ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).ToArray(),
         CacheMaxGiB = Math.Clamp(CacheMaxGiB, 0, 1024),

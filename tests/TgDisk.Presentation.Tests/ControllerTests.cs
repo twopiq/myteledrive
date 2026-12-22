@@ -207,6 +207,9 @@ public class ConfigAndTrayTests
             File.WriteAllText(p, "{\"DriveLetter\":\"zzz\",\"ChunkSizeMiB\":99999,\"CacheMaxGiB\":-5,\"Language\":\"de\"}");
             var c = AppConfigStore.LoadOrCreate(p);
             Assert.Equal("T:", c.DriveLetter); Assert.Equal(3900, c.ChunkSizeMiB);
+            Assert.Equal(128, new AppConfig().ChunkSizeMiB);
+            Assert.Equal(128, (new AppConfig { ChunkSizeMiB = 512 }).Normalize().ChunkSizeMiB); // eski standart 512 -> 128
+            Assert.Equal(256, (new AppConfig { ChunkSizeMiB = 256 }).Normalize().ChunkSizeMiB);
             Assert.Equal(0, c.CacheMaxGiB); Assert.Equal("uz", c.Language);
         }
         finally { File.Delete(p); }

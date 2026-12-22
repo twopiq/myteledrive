@@ -156,6 +156,10 @@ public sealed class DriveEngine : IAsyncDisposable
         return new IntegrityReport(files.Count, chunkCount, problems);
     }
 
+    /// <summary>Butun disk bo'yicha nom qidiruvi; (tugun, "\\papka\\yo'li") juftliklari.</summary>
+    public IReadOnlyList<(Node Node, string Path)> Search(string text, int limit = 500) =>
+        [.. _meta.SearchByName(text, limit).Select(WithLiveSize).Select(n => (n, PathOf(n)))];
+
     private string PathOf(Node n)
     {
         var parts = new List<string> { n.Name };

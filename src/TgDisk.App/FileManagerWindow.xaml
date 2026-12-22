@@ -29,7 +29,7 @@
         <ListView x:Name="List" ItemsSource="{Binding Items}" SelectionMode="Extended" MouseDoubleClick="OnDoubleClick">
             <ListView.View>
                 <GridView>
-                    <GridViewColumn Header="{x:Static p:Strings.FmColName}" Width="400" DisplayMemberBinding="{Binding Name}"/>
+                    <GridViewColumn Header="{x:Static p:Strings.FmColName}" Width="400" DisplayMemberBinding="{Binding Shown}"/>
                     <GridViewColumn Header="{x:Static p:Strings.FmColSize}" Width="100" DisplayMemberBinding="{Binding SizeText}"/>
                     <GridViewColumn Header="{x:Static p:Strings.FmColModified}" Width="200" DisplayMemberBinding="{Binding Modified, StringFormat=g}"/>
                 </GridView>

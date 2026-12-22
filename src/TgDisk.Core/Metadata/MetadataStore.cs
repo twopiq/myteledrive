@@ -239,6 +239,16 @@ public sealed class MetadataStore : IDisposable
         lock (_gate) return _nodes.Values.Where(n => n.Deleted && (n.Current is not null || n.History is { Count: > 0 })).ToList();
     }
 
+    /// <summary>Butun disk bo'yicha nom qidiruvi (katta-kichik harf farqsiz, qism bo'yicha). Telegram'ga murojaat qilmaydi.</summary>
+    public IReadOnlyList<Node> SearchByName(string text, int limit = 500)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return [];
+        var q = text.Trim();
+        lock (_gate)
+            return _nodes.Values.Where(n => !n.Deleted && n.Id != Node.RootId && n.Name.Contains(q, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(n => n.Kind == NodeKind.Folder).ThenBy(n => n.Name, StringComparer.CurrentCultureIgnoreCase).Take(limit).ToList();
+    }
+
     /// <summary>O'chirilgan (tombstone ham) tugunni qaytaradi.</summary>
     public Node? GetAny(Guid id) { lock (_gate) return _nodes.GetValueOrDefault(id); }
 

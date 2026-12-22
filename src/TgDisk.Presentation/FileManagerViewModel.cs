@@ -7,8 +7,10 @@ namespace TgDisk.Presentation;
 
 public enum ConflictPolicy { KeepBoth, Overwrite, Skip }
 
-public sealed record FileItem(Guid Id, string Name, bool IsFolder, long Size, DateTimeOffset Modified, string Path)
+public sealed record FileItem(Guid Id, string Name, bool IsFolder, long Size, DateTimeOffset Modified, string Path, string? Where = null)
 {
+    /// <summary>Ro'yxatda ko'rinadigan nom: qidiruvda papka yo'li ham qo'shiladi.</summary>
+    public string Shown => Where is null ? Name : $"{Name}   —   {Where}";
     public string SizeText => IsFolder ? "" : FileManagerViewModel.FormatSize(Size);
 }
 
@@ -47,16 +49,28 @@ public sealed class FileManagerViewModel : ObservableObject
 
     public void Refresh()
     {
+        var f = _filter.Trim();
+        if (f.Length > 0) { RefreshSearch(f); return; }   // qidiruv butun disk bo'yicha
         IReadOnlyList<Node> nodes;
         try { nodes = _engine.List(_path); }
         catch (DirectoryNotFoundException) { CurrentPath = ""; nodes = _engine.List(""); } // papka boshqa qurilmada o'chirilgan
-        var f = _filter.Trim();
         var items = nodes
-            .Where(n => f.Length == 0 || n.Name.Contains(f, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(n => n.Kind == NodeKind.Folder).ThenBy(n => n.Name, StringComparer.CurrentCultureIgnoreCase)
             .Select(n => new FileItem(n.Id, n.Name, n.Kind == NodeKind.Folder, n.Size, n.Modified, Join(_path, n.Name)));
         Items.Clear();
         foreach (var i in items) Items.Add(i);
+        OnPropertyChanged(nameof(CanGoUp));
+    }
+
+    private void RefreshSearch(string f)
+    {
+        Items.Clear();
+        foreach (var (n, path) in _engine.Search(f))
+        {
+            var rel = path.TrimStart('\\');
+            int i = rel.LastIndexOf('\\');
+            Items.Add(new FileItem(n.Id, n.Name, n.Kind == NodeKind.Folder, n.Size, n.Modified, rel, "\\" + (i < 0 ? "" : rel[..i])));
+        }
         OnPropertyChanged(nameof(CanGoUp));
     }
 
@@ -86,10 +100,12 @@ public sealed class FileManagerViewModel : ObservableObject
         Refresh();
     }
 
+    private static string ParentOf(string path) { int i = path.LastIndexOf('\\'); return i < 0 ? "" : path[..i]; }
+
     public void Rename(FileItem item, string newName)
     {
         if (!ValidName(newName)) { Status = Strings.FmBadName; return; }
-        Run(() => _engine.Rename(item.Path, Join(_path, newName)));
+        Run(() => _engine.Rename(item.Path, Join(ParentOf(item.Path), newName)));
         Refresh();
     }
 

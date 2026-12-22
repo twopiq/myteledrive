@@ -100,6 +100,25 @@ public class FileManagerTests
     }
 
     [Fact]
+    public async Task Search_FindsInNestedFolders_ShowsLocation_AndRenameWorksFromResults()
+    {
+        await using var f = await FmFixture.CreateAsync();
+        f.MakeFile("A/B/hisobot-2026.txt", [1]);
+        f.MakeFile("A/rasm.png", [2]);
+        f.MakeFile("hisobot-eski.txt", [3]);
+        await f.Fm.UploadAsync([Path.Combine(f.Local, "A"), Path.Combine(f.Local, "hisobot-eski.txt")]);
+        f.Fm.Filter = "HISOBOT";
+        Assert.Equal(2, f.Fm.Items.Count);
+        var nested = f.Fm.Items.Single(i => i.Path == @"A\B\hisobot-2026.txt");
+        Assert.Contains(@"\A\B", nested.Shown);
+        f.Fm.Rename(nested, "yangi.txt");
+        f.Fm.Filter = "yangi";
+        Assert.Equal(@"A\B\yangi.txt", Assert.Single(f.Fm.Items).Path);
+        f.Fm.Filter = "";
+        Assert.Equal(["A", "hisobot-eski.txt"], f.Fm.Items.Select(i => i.Name));
+    }
+
+    [Fact]
     public async Task Filter_NarrowsItems_AndNavigationClearsIt()
     {
         await using var f = await FmFixture.CreateAsync();

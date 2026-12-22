@@ -49,3 +49,29 @@ public class TransferLimitsTests
         Assert.Equal(data, ms.ToArray()); Assert.Equal(data.Length, charged);
     }
 }
+
+public class RateChangeTests
+{
+    [Fact]
+    public async Task RateChanged_FiresOnlyWhenEffectiveRateChanges()
+    {
+        long rate = 0; var seen = new List<long>();
+        var rl = new RateLimiter(() => rate, () => 0, (_, _) => Task.CompletedTask) { RateChanged = seen.Add };
+        await rl.WaitAsync(10, default); rate = 100; await rl.WaitAsync(10, default); await rl.WaitAsync(10, default);
+        rate = 0; await rl.WaitAsync(10, default);
+        Assert.Equal([100L, 0L], seen);
+    }
+
+    [Fact]
+    public void EffectiveNow_FollowsSchedule()
+    {
+        var old = TransferLimits.Settings;
+        try
+        {
+            TransferLimits.Settings = new LimitSettings(1024, 2048, 9, 18);
+            Assert.Equal((1024L, 2048L), TransferLimits.EffectiveNow(new DateTime(2026, 1, 1, 10, 0, 0)));
+            Assert.Equal((0L, 0L), TransferLimits.EffectiveNow(new DateTime(2026, 1, 1, 20, 0, 0)));
+        }
+        finally { TransferLimits.Settings = old; }
+    }
+}

@@ -45,6 +45,7 @@ public class UploadQueueTests
         e.Engine.ResumeQueue();
         await WaitFor(() => Count(e) == 1);
         Assert.Equal(["b.bin"], Names(e));
+        await WaitFor(() => e.Engine.GetUploadQueue().Count == 1);   // b navbatdan chiqishi biroz kechikishi mumkin
         var left = Assert.Single(e.Engine.GetUploadQueue());
         Assert.Equal((a.Id, UploadItemState.Paused), (left.Id, left.State));
 

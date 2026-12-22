@@ -43,6 +43,8 @@ public sealed class AppController : ObservableObject
         _paths = paths; Config = config; _env = env; _hosts = hosts; _log = log ?? (_ => { });
         _updates = updates; _currentVersion = currentVersion;
         TgDisk.Telegram.TransferLimits.Settings = config.ToLimits();
+        TgDisk.Telegram.TransferLimits.Upload.RateChanged = r => _log("Tezlik cheklovi (yuklash): " + (r <= 0 ? "yo'q" : $"{r / 1024} KiB/s"));
+        TgDisk.Telegram.TransferLimits.Download.RateChanged = r => _log("Tezlik cheklovi (yuklab olish): " + (r <= 0 ? "yo'q" : $"{r / 1024} KiB/s"));
     }
 
     private TgDisk.Updates.ReleaseInfo? _availableUpdate;

@@ -119,6 +119,11 @@ public static class Strings
         "Индекс другого устройства зашифрован: восстановите ключ (пароль или ключ восстановления).");
     public static string SetFrom => T("dan", "from", "с");
     public static string SetTo => T("gacha", "to", "до");
+    public static string LimitActive(long upKiB, long downKiB) => T(
+        $"Tezlik cheklovi hozir yoqilgan: yuklash {Lim(upKiB, "cheklanmagan")}, yuklab olish {Lim(downKiB, "cheklanmagan")}",
+        $"Speed limit is active now: upload {Lim(upKiB, "unlimited")}, download {Lim(downKiB, "unlimited")}",
+        $"Ограничение скорости сейчас включено: отправка {Lim(upKiB, "без ограничений")}, загрузка {Lim(downKiB, "без ограничений")}");
+    private static string Lim(long kib, string none) => kib <= 0 ? none : kib >= 1024 ? $"{kib / 1024.0:0.#} MiB/s" : $"{kib} KiB/s";
     public static string SetBtn => T("Sozlamalar", "Settings", "Настройки");
     public static string SetTitle => T("Sozlamalar", "Settings", "Настройки");
     public static string SetSpeedGroup => T("Tezlik cheklovi", "Speed limit", "Ограничение скорости");

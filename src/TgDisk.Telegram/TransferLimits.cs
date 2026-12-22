@@ -21,11 +21,17 @@ public sealed class RateLimiter(Func<long> bytesPerSec, Func<long>? nowTicks = n
     private readonly Func<TimeSpan, CancellationToken, Task> _delay = delay ?? Task.Delay;
     private readonly object _gate = new();
     private long _next;
+    private long _lastRate = -1;
+
+    /// <summary>Amaldagi tezlik chegarasi o'zgarganda (jadval bo'yicha yoqilganda/o'chganda yoki sozlama o'zgarganda) chaqiriladi; bayt/s, 0 — cheklanmagan. Birinchi o'lchovda chaqirilmaydi.</summary>
+    public Action<long>? RateChanged { get; set; }
 
     /// <summary><paramref name="bytes"/> bayt uchun navbat; tezlik chegarasidan oshmaslik uchun kerak bo'lsa kutadi.</summary>
     public Task WaitAsync(int bytes, CancellationToken ct)
     {
         long rate = bytesPerSec();
+        long prev = Interlocked.Exchange(ref _lastRate, rate);
+        if (prev != rate && prev >= 0) RateChanged?.Invoke(rate);
         if (rate <= 0 || bytes <= 0) { lock (_gate) _next = 0; return Task.CompletedTask; }
         TimeSpan wait;
         lock (_gate)
@@ -46,6 +52,13 @@ public static class TransferLimits
 {
     private static volatile LimitSettings _settings = new();
     public static LimitSettings Settings { get => _settings; set => _settings = value ?? new(); }
+
+    /// <summary>Hozir (jadvalga ko'ra) amalda bo'lgan chegaralar, bayt/s (0 — cheklanmagan).</summary>
+    public static (long Upload, long Download) EffectiveNow(DateTime? local = null)
+    {
+        var t = local ?? DateTime.Now;
+        return (_settings.UploadAt(t), _settings.DownloadAt(t));
+    }
 
     public static readonly RateLimiter Upload = new(() => _settings.UploadAt(DateTime.Now));
     public static readonly RateLimiter Download = new(() => _settings.DownloadAt(DateTime.Now));

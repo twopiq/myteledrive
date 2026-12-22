@@ -40,6 +40,7 @@ public partial class MainWindow : Window
         var pending = _c.ActiveUploads;
         Info.Text = (s == AppState.Mounted ? $"Disk: {_c.DrivePath}" + (pending > 0 ? $"   •   {Strings.Uploading(pending)}" : "")
                     + (_c.UploadProgress is { } up0 ? "\n" + UploadProgressText.Full(up0) : "")
+                    + (TgDisk.Telegram.TransferLimits.EffectiveNow() is (var lu, var ld) && (lu > 0 || ld > 0) ? "\n" + Strings.LimitActive(lu / 1024, ld / 1024) : "")
                     + (TgDisk.Telegram.FloodWatch.Current is { } fw ? "\n" + Strings.FloodWaiting(fw.Op, fw.SecondsLeft) : "") : "")
                     + (_c.Message is { } m ? (s == AppState.Mounted ? "\n" : "") + m : "");
         Notice.Visibility = s == AppState.Mounted ? Visibility.Visible : Visibility.Collapsed;

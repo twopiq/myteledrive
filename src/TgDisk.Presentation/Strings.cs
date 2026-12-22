@@ -117,6 +117,23 @@ public static class Strings
     public static string RemoteIndexEncrypted => T("Boshqa qurilma indeksi shifrlangan: kalitni tiklang (parol yoki tiklash kaliti).",
         "The other device's index is encrypted: restore the key (password or recovery key).",
         "Индекс другого устройства зашифрован: восстановите ключ (пароль или ключ восстановления).");
+    public static string TrashBtn => T("Savat", "Trash", "Корзина");
+    public static string TrashTitle => T("Savat", "Trash", "Корзина");
+    public static string TrashEmpty => T("Savat bo'sh.", "Trash is empty.", "Корзина пуста.");
+    public static string TrashSummary(int n) => T($"Savatda {n} ta fayl. Muddati tugagach Telegram'dan ham o'chadi.", $"{n} file(s) in trash. Removed from Telegram after they expire.", $"В корзине файлов: {n}. После истечения срока удаляются и из Telegram.");
+    public static string TrashRestore => T("Tiklash", "Restore", "Восстановить");
+    public static string TrashDeleteForever => T("Butunlay o'chirish", "Delete forever", "Удалить навсегда");
+    public static string TrashEmptyAll => T("Savatni bo'shatish", "Empty trash", "Очистить корзину");
+    public static string TrashConfirmForever(int n) => T($"{n} ta faylni butunlay o'chirasizmi? Telegram'dan ham o'chadi va qaytarib bo'lmaydi.", $"Delete {n} file(s) forever? They are also removed from Telegram and cannot be recovered.", $"Удалить файлов навсегда: {n}? Они удалятся и из Telegram, восстановить нельзя.");
+    public static string TrashColName => T("Nomi", "Name", "Имя");
+    public static string TrashColDeleted => T("O'chirilgan", "Deleted", "Удалён");
+    public static string TrashColExpires => T("Saqlanish muddati", "Kept until", "Хранится до");
+    public static string VersionsBtn => T("Versiyalar", "Versions", "Версии");
+    public static string VersionsTitle => T("Fayl versiyalari", "File versions", "Версии файла");
+    public static string VersionsNone => T("Bu faylning oldingi versiyalari yo'q.", "This file has no earlier versions.", "У файла нет предыдущих версий.");
+    public static string VersionsRestore => T("Shu versiyani tiklash", "Restore this version", "Восстановить эту версию");
+    public static string VersionsColVersion => T("Versiya", "Version", "Версия");
+    public static string VersionsBusy => T("Fayl band (yozilmoqda yoki yuklanmoqda). Keyinroq urinib ko'ring.", "The file is busy (being written or uploaded). Try again later.", "Файл занят (записывается или загружается). Попробуйте позже.");
     public static string VerifyBtn => T("Diskni tekshirish", "Check disk", "Проверить диск");
     public static string VerifyFailed => T("Tekshirib bo'lmadi. Internetni va kirishni tekshiring.", "Could not check. Check your connection and sign-in.", "Не удалось проверить. Проверьте интернет и вход.");
     public static string VerifyOk(int files, int chunks) => T($"Hammasi joyida: {files} ta fayl, {chunks} ta Telegram xabari tekshirildi.",

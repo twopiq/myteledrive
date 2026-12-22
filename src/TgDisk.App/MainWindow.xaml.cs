@@ -49,7 +49,7 @@ public partial class MainWindow : Window
         BtnLogin.Visibility = s == AppState.NeedsLogin ? Visibility.Visible : Visibility.Collapsed;
         BtnDrive.IsEnabled = BtnSync.IsEnabled = s == AppState.Mounted;
         BtnDrive.IsEnabled &= _c.HasDrive;
-        BtnFm.Visibility = BtnQueue.Visibility = BtnVerify.Visibility = s == AppState.Mounted ? Visibility.Visible : Visibility.Collapsed;
+        BtnFm.Visibility = BtnQueue.Visibility = BtnVerify.Visibility = BtnTrash.Visibility = s == AppState.Mounted ? Visibility.Visible : Visibility.Collapsed;
         BtnManagerOnly.Visibility = s == AppState.NeedsWinFsp ? Visibility.Visible : Visibility.Collapsed;
         if (_c.AvailableUpdate is { } up)
         {
@@ -147,6 +147,11 @@ public partial class MainWindow : Window
     }
 
     private void OnQueue(object sender, RoutedEventArgs e) => OpenUploadQueue();
+    private void OnTrash(object sender, RoutedEventArgs e)
+    {
+        if (_c.Engine is not { } engine) return;
+        new TrashWindow(new TrashViewModel(engine)) { Owner = this }.Show();
+    }
     private void OnFileManager(object sender, RoutedEventArgs e) => OpenFileManager();
     private async void OnManagerOnly(object sender, RoutedEventArgs e) { await _c.StartManagerOnlyAsync(); }
 

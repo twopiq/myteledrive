@@ -15,7 +15,11 @@ public sealed record EngineOptions(
     /// <summary>Fayl boshidan oxirigacha ketma-ket to'liq o'qilgach (masalan, nusxalash tugagach) uning keshdagi bloklarini o'chiradi.</summary>
     bool EvictCacheAfterFullRead = true,
     /// <summary>Yuklab bo'lingan fayllarning mahalliy nusxalari (kesh) jami hajmi chegarasi; oshsa eng uzoq ishlatilmaganlari o'chadi.</summary>
-    long RetainMaxBytes = long.MaxValue);
+    long RetainMaxBytes = long.MaxValue,
+    /// <summary>O'chirilgan fayl xabarlari Telegram'da shuncha kun saqlanadi (savat). 0 — darhol o'chiriladi.</summary>
+    int RetentionDays = 0,
+    /// <summary>Fayl almashtirilganda oldingi versiyalardan nechtasi saqlanadi. 0 — saqlanmaydi.</summary>
+    int KeepVersions = 0);
 
 /// <summary>
 /// Virtual disk dvigateli: metadata + Telegram + kesh. Mount qatlami (WinFsp va h.k.) faqat shu sinfni chaqiradi.
@@ -870,8 +874,9 @@ public sealed class DriveEngine : IAsyncDisposable
         var old = node.Current;
         if (size == 0)
         {
-            _meta.SetContent(node.Id, new FileVersion((old?.Version ?? 0) + 1, Convert.ToHexString(SHA256.HashData([])).ToLowerInvariant(), false, null, []), 0);
-            await DeleteVersionMessagesAsync(old, ct).ConfigureAwait(false);
+            var evicted0 = _meta.ReplaceContent(node.Id, new FileVersion(Math.Max(old?.Version ?? 0, _meta.GetAny(node.Id)?.History?.Select(v => v.Version).DefaultIfEmpty(0).Max() ?? 0) + 1,
+                Convert.ToHexString(SHA256.HashData([])).ToLowerInvariant(), false, null, [], null, DateTimeOffset.UtcNow), 0, _opt.KeepVersions);
+            foreach (var v in evicted0) await DeleteVersionMessagesAsync(v, ct).ConfigureAwait(false);
             return;
         }
 
@@ -887,7 +892,7 @@ public sealed class DriveEngine : IAsyncDisposable
         }
         _progress.StartUploading();
 
-        int version = (old?.Version ?? 0) + 1;
+        int version = Math.Max(old?.Version ?? 0, _meta.GetAny(node.Id)?.History?.Select(v => v.Version).DefaultIfEmpty(0).Max() ?? 0) + 1;
         var totalSw = System.Diagnostics.Stopwatch.StartNew();
         var crypto = Crypto;
         bool enc = crypto is { EncryptNew: true };
@@ -960,7 +965,8 @@ public sealed class DriveEngine : IAsyncDisposable
         }
         finally { if (fileKey is not null) CryptographicOperations.ZeroMemory(fileKey); }
         Log?.Invoke($"Yuklash tugadi: {node.Name}, {size / 1048576.0:F0} MiB (shu safar yuborildi: {(size - skippedBytes) / 1048576.0:F0} MiB), {totalSw.Elapsed.TotalSeconds:F1} s, o'rtacha {(size - skippedBytes) / 1048576.0 / Math.Max(totalSw.Elapsed.TotalSeconds, 0.001):F2} MiB/s");
-        try { _meta.SetContent(node.Id, new FileVersion(version, enc ? "" : sha, enc, null, chunks, prefix), size); }
+        IReadOnlyList<FileVersion> evicted;
+        try { evicted = _meta.ReplaceContent(node.Id, new FileVersion(version, enc ? "" : sha, enc, null, chunks, prefix, DateTimeOffset.UtcNow), size, _opt.KeepVersions); }
         catch (FileNotFoundException)
         {
             // yuklash paytida fayl o'chirilgan (shu qurilmada yoki boshqa qurilma tombstone'i bilan) — yuklangan bo'laklar yetim qolmasin
@@ -970,7 +976,7 @@ public sealed class DriveEngine : IAsyncDisposable
             return;
         }
         _partial.Delete(node.Id);
-        await DeleteVersionMessagesAsync(old, ct).ConfigureAwait(false);
+        foreach (var v in evicted) await DeleteVersionMessagesAsync(v, ct).ConfigureAwait(false); // tarixga sig'maganlar (KeepVersions=0 bo'lsa — oldingi joriy ham)
     }
 
     /// <summary>Kanal ID'si bo'yicha ChannelRef: xotira → papka nomi bo'yicha Telegram'dan qayta ochish (boshqa qurilma/qayta ishga tushirish).</summary>
@@ -1129,11 +1135,67 @@ public sealed class DriveEngine : IAsyncDisposable
     /// <summary>O'chirilgan fayllarning Telegram xabarlarini o'chiradi ("savat" bo'shatish).</summary>
     public async Task PurgeDeletedAsync(CancellationToken ct = default)
     {
+        var now = DateTimeOffset.UtcNow;
         foreach (var n in _meta.DeletedWithContent())
         {
-            await DeleteVersionMessagesAsync(n.Current, ct).ConfigureAwait(false);
-            _meta.ClearContent(n.Id);
+            // savat: RetentionDays o'tmaguncha xabarlar saqlanadi (eski yozuvlarda DeletedAt yo'q — darhol)
+            if (_opt.RetentionDays > 0 && n.DeletedAt is { } at && now < at.AddDays(_opt.RetentionDays)) continue;
+            await PurgeNodeAsync(n, ct).ConfigureAwait(false);
         }
+    }
+
+    private async Task PurgeNodeAsync(Node n, CancellationToken ct)
+    {
+        await DeleteVersionMessagesAsync(n.Current, ct).ConfigureAwait(false);
+        foreach (var v in n.History ?? []) await DeleteVersionMessagesAsync(v, ct).ConfigureAwait(false);
+        _meta.ClearContent(n.Id);
+    }
+
+    // ---------------- savat va versiyalar ----------------
+
+    /// <summary>Savatdagi fayllar (eng yangi o'chirilgani birinchi).</summary>
+    public IReadOnlyList<TrashItem> GetTrash()
+    {
+        return [.. _meta.Trash().Select(n => new TrashItem(n.Id, n.Name, n.Size, n.DeletedAt,
+            n.DeletedAt is { } d && _opt.RetentionDays > 0 ? d.AddDays(_opt.RetentionDays) : null, n.History?.Count ?? 0))];
+    }
+
+    /// <summary>Savatdan tiklaydi; tiklangan fayl yo'lini qaytaradi.</summary>
+    public string RestoreFromTrash(Guid id)
+    {
+        var n = _meta.Undelete(id);
+        return PathOf(n);
+    }
+
+    /// <summary>Savatdagi faylni darhol va butunlay o'chiradi (Telegram xabarlari ham).</summary>
+    public async Task DeleteForeverAsync(Guid id, CancellationToken ct = default)
+    {
+        var n = _meta.GetAny(id);
+        if (n is not { Deleted: true }) return;
+        await PurgeNodeAsync(n, ct).ConfigureAwait(false);
+    }
+
+    public async Task<int> EmptyTrashAsync(CancellationToken ct = default)
+    {
+        int c = 0;
+        foreach (var n in _meta.Trash().ToList()) { await DeleteForeverAsync(n.Id, ct).ConfigureAwait(false); c++; }
+        return c;
+    }
+
+    /// <summary>Faylning saqlangan oldingi versiyalari (yangisi birinchi).</summary>
+    public IReadOnlyList<VersionItem> GetVersions(Guid id)
+    {
+        var n = _meta.Get(id);
+        if (n?.History is not { Count: > 0 } h) return [];
+        return [.. h.Select(v => new VersionItem(v.Version, v.Chunks.Sum(c => c.Length), v.At))];
+    }
+
+    /// <summary>Oldingi versiyani joriy qiladi (joriy versiya tarixga o'tadi). Fayl hozir yozilmoqda/yuklanmoqda bo'lsa — IOException.</summary>
+    public void RestoreVersion(Guid id, int version)
+    {
+        if (_staging.ContainsKey(id) || _outbox.Pending.Contains(id)) throw new IOException("Fayl band (yozilmoqda yoki yuklanmoqda).");
+        if (!_meta.RestoreVersion(id, version)) throw new FileNotFoundException("Bunday versiya yo'q.");
+        _retained.TryRemove(id, out _); _retainedUsed.TryRemove(id, out _);
     }
 
     public async ValueTask DisposeAsync()

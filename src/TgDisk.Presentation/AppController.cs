@@ -206,7 +206,8 @@ public sealed class AppController : ObservableObject
                 protector: master is null ? null : new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master)));
             var cache = new BlockCache(_paths.BlockCache, (long)Config.CacheMaxGiB << 30);
             long chunk = ChunkPlanner.NormalizeChunkSize((long)Config.ChunkSizeMiB * ChunkPlanner.MiB, _gateway.IsPremium);
-            var opts = new EngineOptions(chunk, (int)(Config.ReadAheadMiB), EvictCacheAfterFullRead: Config.EvictCacheEarly, RetainMaxBytes: (long)Config.RetainedCacheMaxGiB << 30);
+            var opts = new EngineOptions(chunk, (int)(Config.ReadAheadMiB), EvictCacheAfterFullRead: Config.EvictCacheEarly, RetainMaxBytes: (long)Config.RetainedCacheMaxGiB << 30,
+                RetentionDays: Config.TrashRetentionDays, KeepVersions: Config.KeepVersions);
             _engine = new DriveEngine(_meta, _gateway, channel, cache, _paths.Staging,
                 Path.Combine(_paths.AccountDir(AccountId), "outbox.txt"), opts, new FloodPolicy(log: _log));
             _engine.Log = _log;

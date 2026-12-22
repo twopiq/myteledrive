@@ -24,6 +24,10 @@ public sealed record AppConfig
     public int CacheMaxGiB { get; init; } = 2;
     /// <summary>Yuklab bo'lingan fayllarning mahalliy nusxalari (dastur yopilguncha saqlanadi) uchun jami chegara, GiB. 0 — saqlanmaydi.</summary>
     public int RetainedCacheMaxGiB { get; init; } = 20;
+    /// <summary>O'chirilgan fayllar Telegram'da shuncha kun saqlanadi (savat). 0 — darhol o'chiriladi.</summary>
+    public int TrashRetentionDays { get; init; } = 30;
+    /// <summary>Fayl almashtirilganda oldingi versiyalardan nechtasi saqlanadi (Telegram'da joy ishlatadi, bepul). 0 — saqlanmaydi.</summary>
+    public int KeepVersions { get; init; } = 3;
     public int ReadAheadMiB { get; init; } = 8;
     public int FlushDelaySeconds { get; init; } = 5;
     public string Language { get; init; } = "uz";
@@ -54,6 +58,8 @@ public sealed record AppConfig
         ExcludePatterns = (ExcludePatterns ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).ToArray(),
         CacheMaxGiB = Math.Clamp(CacheMaxGiB, 0, 1024),
         RetainedCacheMaxGiB = Math.Clamp(RetainedCacheMaxGiB, 0, 4096),
+        TrashRetentionDays = Math.Clamp(TrashRetentionDays, 0, 3650),
+        KeepVersions = Math.Clamp(KeepVersions, 0, 20),
         ReadAheadMiB = Math.Clamp(ReadAheadMiB, 0, 64),
         FlushDelaySeconds = Math.Clamp(FlushDelaySeconds, 0, 3600),
         TotalSizeGiB = Math.Clamp(TotalSizeGiB, 1, 1 << 20),

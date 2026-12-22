@@ -1,0 +1,19 @@
+<Window x:Class="TgDisk.App.VersionsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:p="clr-namespace:TgDisk.Presentation;assembly=TgDisk.Presentation"
+        Title="{x:Static p:Strings.VersionsTitle}" Width="480" Height="320" WindowStartupLocation="CenterOwner">
+    <DockPanel Margin="8">
+        <Button DockPanel.Dock="Top" Content="{x:Static p:Strings.VersionsRestore}" Click="OnRestore" HorizontalAlignment="Left" Padding="8,4" Margin="0,0,0,6"/>
+        <StatusBar DockPanel.Dock="Bottom"><StatusBarItem><TextBlock x:Name="NoneText"/></StatusBarItem></StatusBar>
+        <ListView x:Name="List" SelectionMode="Single">
+            <ListView.View>
+                <GridView>
+                    <GridViewColumn Header="{x:Static p:Strings.VersionsColVersion}" Width="80" DisplayMemberBinding="{Binding Version}"/>
+                    <GridViewColumn Header="{x:Static p:Strings.FmColSize}" Width="110" DisplayMemberBinding="{Binding SizeText}"/>
+                    <GridViewColumn Header="{x:Static p:Strings.FmColModified}" Width="220" DisplayMemberBinding="{Binding DateText}"/>
+                </GridView>
+            </ListView.View>
+        </ListView>
+    </DockPanel>
+</Window>

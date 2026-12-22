@@ -25,6 +25,9 @@ public sealed class FileManagerViewModel : ObservableObject
 
     public ObservableCollection<FileItem> Items { get; } = [];
 
+    /// <summary>Tanlangan fayl versiyalari (oldingi versiyalarni ko'rish va tiklash).</summary>
+    public VersionsViewModel VersionsFor(FileItem file) => new(_engine, file.Id);
+
     private string _path = "";
     /// <summary>"\" bilan ajratilgan joriy papka ("" — ildiz).</summary>
     public string CurrentPath { get => _path; private set { if (SetProperty(ref _path, value)) OnPropertyChanged(nameof(DisplayPath)); } }

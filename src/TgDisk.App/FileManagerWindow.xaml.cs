@@ -43,6 +43,12 @@ public partial class FileManagerWindow : Window
         if (Ask(Strings.FmNewFolder, "") is { } name) _vm.NewFolder(name);
     }
 
+    private void OnVersions(object s, RoutedEventArgs e)
+    {
+        if (List.SelectedItem is not FileItem { IsFolder: false } i) return;
+        new VersionsWindow(_vm.VersionsFor(i)) { Owner = this }.ShowDialog();
+    }
+
     private void OnRename(object s, RoutedEventArgs e)
     {
         if (List.SelectedItem is FileItem i && Ask(Strings.FmRename, i.Name) is { } name) _vm.Rename(i, name);

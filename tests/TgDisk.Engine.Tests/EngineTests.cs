@@ -17,7 +17,9 @@ public sealed class Env : IAsyncDisposable
     public DriveEngine Engine = null!;
     public BlockCache Cache = null!;
 
-    public static async Task<Env> CreateAsync(long chunk = 2 * MiB, long cacheMax = 64 * MiB, int readAhead = 4, Env? reuse = null, long retainMax = long.MaxValue)
+    public int Retention, Keep;
+
+    public static async Task<Env> CreateAsync(long chunk = 2 * MiB, long cacheMax = 64 * MiB, int readAhead = 4, Env? reuse = null, long retainMax = long.MaxValue, int retentionDays = 0, int keepVersions = 0)
     {
         var e = reuse ?? new Env();
         if (reuse is null)
@@ -25,6 +27,7 @@ public sealed class Env : IAsyncDisposable
             await e.Tg.BeginLoginAsync("+1", default); await e.Tg.SubmitLoginAsync("12345", default);
             e.Ch = await e.Tg.EnsureChannelAsync("TgDisk", default);
         }
+        if (reuse is null) { e.Retention = retentionDays; e.Keep = keepVersions; }
         e.Open(chunk, cacheMax, readAhead, retainMax);
         return e;
     }
@@ -34,7 +37,7 @@ public sealed class Env : IAsyncDisposable
         Meta = new MetadataStore(Path.Combine(Dir, "index"), Device);
         Cache = new BlockCache(Path.Combine(Dir, "cache"), cacheMax);
         Engine = new DriveEngine(Meta, Tg, Ch, Cache, Path.Combine(Dir, "staging"), Path.Combine(Dir, "outbox.txt"),
-            new EngineOptions(chunk, readAhead, RetainMaxBytes: retainMax), new FloodPolicy((_, _) => Task.CompletedTask));
+            new EngineOptions(chunk, readAhead, RetainMaxBytes: retainMax, RetentionDays: Retention, KeepVersions: Keep), new FloodPolicy((_, _) => Task.CompletedTask));
     }
 
     public async Task<Node> PutAsync(string path, byte[] data)

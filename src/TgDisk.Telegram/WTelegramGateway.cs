@@ -147,9 +147,20 @@ public sealed class WTelegramGateway : ITelegramGateway
     {
         try
         {
-            var file = await _client.UploadFileAsync(data, fileName,
-                (transmitted, total) => { progress?.Report(transmitted); ct.ThrowIfCancellationRequested(); })
-                .ConfigureAwait(false);
+            var work = _client.UploadFileAsync(data, fileName,
+                (transmitted, total) => { progress?.Report(transmitted); ct.ThrowIfCancellationRequested(); });
+            // kutubxona bekor qilishni faqat keyingi qism tugagach payqaydi (sekin tarmoqda o'nlab soniya): biz darhol qaytamiz,
+            // fon vazifasi o'zi to'xtaydi (xatosi kuzatiladi, jurnalga tushmaydi)
+            var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using (ct.Register(static s => ((TaskCompletionSource)s!).TrySetResult(), cancelled))
+            {
+                if (await Task.WhenAny(work, cancelled.Task).ConfigureAwait(false) != work)
+                {
+                    _ = work.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                    ct.ThrowIfCancellationRequested();
+                }
+            }
+            var file = await work.ConfigureAwait(false);
             var msg = await _client.SendMediaAsync(Peer(ch), caption, file, "application/octet-stream").ConfigureAwait(false);
             var doc = (msg.media as MessageMediaDocument)?.document as Document
                 ?? throw new InvalidOperationException("Xabarda hujjat topilmadi.");

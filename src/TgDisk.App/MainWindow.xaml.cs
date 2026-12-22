@@ -39,7 +39,8 @@ public partial class MainWindow : Window
         });
         var pending = _c.ActiveUploads;
         Info.Text = (s == AppState.Mounted ? $"Disk: {_c.DrivePath}" + (pending > 0 ? $"   •   {Strings.Uploading(pending)}" : "")
-                    + (_c.UploadProgress is { } up0 ? "\n" + UploadProgressText.Full(up0) : "") : "")
+                    + (_c.UploadProgress is { } up0 ? "\n" + UploadProgressText.Full(up0) : "")
+                    + (TgDisk.Telegram.FloodWatch.Current is { } fw ? "\n" + Strings.FloodWaiting(fw.Op, fw.SecondsLeft) : "") : "")
                     + (_c.Message is { } m ? (s == AppState.Mounted ? "\n" : "") + m : "");
         Notice.Visibility = s == AppState.Mounted ? Visibility.Visible : Visibility.Collapsed;
         bool winfsp = s == AppState.NeedsWinFsp;
@@ -48,7 +49,7 @@ public partial class MainWindow : Window
         BtnLogin.Visibility = s == AppState.NeedsLogin ? Visibility.Visible : Visibility.Collapsed;
         BtnDrive.IsEnabled = BtnSync.IsEnabled = s == AppState.Mounted;
         BtnDrive.IsEnabled &= _c.HasDrive;
-        BtnFm.Visibility = BtnQueue.Visibility = s == AppState.Mounted ? Visibility.Visible : Visibility.Collapsed;
+        BtnFm.Visibility = BtnQueue.Visibility = BtnVerify.Visibility = s == AppState.Mounted ? Visibility.Visible : Visibility.Collapsed;
         BtnManagerOnly.Visibility = s == AppState.NeedsWinFsp ? Visibility.Visible : Visibility.Collapsed;
         if (_c.AvailableUpdate is { } up)
         {
@@ -77,6 +78,19 @@ public partial class MainWindow : Window
 
     private async void OnRetry(object s, RoutedEventArgs e) => await _c.RetryAsync();
     private void OnLogin(object s, RoutedEventArgs e) => _login();
+    private async void OnVerify(object s, RoutedEventArgs e)
+    {
+        BtnVerify.IsEnabled = false;
+        try
+        {
+            var r = await _c.VerifyIntegrityAsync();
+            string text = r is null ? Strings.VerifyFailed
+                : r.IsHealthy ? Strings.VerifyOk(r.FilesChecked, r.ChunksChecked)
+                : Strings.VerifyProblems(r.Problems.Count, string.Join("\n", r.Problems.Take(15).Select(p => $"{p.Path} — {p.Detail}")) + (r.Problems.Count > 15 ? "\n…" : ""));
+            MessageBox.Show(this, text, "TgDisk", MessageBoxButton.OK, r is { IsHealthy: true } ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        finally { BtnVerify.IsEnabled = true; }
+    }
     private async void OnSync(object s, RoutedEventArgs e) => await _c.SyncNowAsync();
     public void OpenDrive() => Process.Start(new ProcessStartInfo("explorer.exe", _c.DrivePath) { UseShellExecute = true });
     private void OnOpenDrive(object s, RoutedEventArgs e) => OpenDrive();

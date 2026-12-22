@@ -117,6 +117,14 @@ public static class Strings
     public static string RemoteIndexEncrypted => T("Boshqa qurilma indeksi shifrlangan: kalitni tiklang (parol yoki tiklash kaliti).",
         "The other device's index is encrypted: restore the key (password or recovery key).",
         "Индекс другого устройства зашифрован: восстановите ключ (пароль или ключ восстановления).");
+    public static string VerifyBtn => T("Diskni tekshirish", "Check disk", "Проверить диск");
+    public static string VerifyFailed => T("Tekshirib bo'lmadi. Internetni va kirishni tekshiring.", "Could not check. Check your connection and sign-in.", "Не удалось проверить. Проверьте интернет и вход.");
+    public static string VerifyOk(int files, int chunks) => T($"Hammasi joyida: {files} ta fayl, {chunks} ta Telegram xabari tekshirildi.",
+        $"All good: {files} files, {chunks} Telegram messages checked.", $"Всё в порядке: проверено файлов {files}, сообщений Telegram {chunks}.");
+    public static string VerifyProblems(int n, string list) => T($"{n} ta faylda muammo topildi (hech narsa o'zgartirilmadi):\n{list}",
+        $"{n} file(s) have problems (nothing was changed):\n{list}", $"Найдены проблемы в файлах: {n} (ничего не изменено):\n{list}");
+    public static string FloodWaiting(string op, int seconds) => T($"Telegram {seconds} soniya kutdirmoqda ({op}). Dastur o'zi davom etadi.",
+        $"Telegram asks to wait {seconds} s ({op}). The app will continue by itself.", $"Telegram просит подождать {seconds} с ({op}). Приложение продолжит само.");
     public static string PendingUploadsLeft(int n) => T($"{n} ta fayl yuklanmagan; keyingi ishga tushirishda davom etadi.",
         $"{n} file(s) not uploaded yet; will continue on next start.", $"Не загружено файлов: {n}; продолжится при следующем запуске.");
 

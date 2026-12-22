@@ -21,7 +21,7 @@ public sealed class FloodPolicy(Func<TimeSpan, CancellationToken, Task>? delay =
             {
                 var wait = TimeSpan.FromSeconds(f.Seconds + Random.Shared.Next(1, 5));
                 log?.Invoke($"FLOOD_WAIT {wait.TotalSeconds:0}s ({f.Operation ?? "?"})");
-                await _delay(wait, ct).ConfigureAwait(false);
+                using (FloodWatch.Begin(f.Operation ?? "?", wait)) await _delay(wait, ct).ConfigureAwait(false);
             }
             catch (TelegramTransientException) when (++transient < maxTransientAttempts)
             {

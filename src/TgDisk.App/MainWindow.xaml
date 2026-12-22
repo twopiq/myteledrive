@@ -24,6 +24,7 @@
             <Button x:Name="BtnDrive" Content="{x:Static p:Strings.TrayOpenDrive}" Click="OnOpenDrive"/>
             <Button x:Name="BtnSync" Content="{x:Static p:Strings.TraySync}" Click="OnSync"/>
             <Button x:Name="BtnQueue" Content="{x:Static p:Strings.UqOpen}" Click="OnQueue" Visibility="Collapsed"/>
+            <Button x:Name="BtnVerify" Content="{x:Static p:Strings.VerifyBtn}" Click="OnVerify" Visibility="Collapsed"/>
             <Button x:Name="BtnFm" Content="{x:Static p:Strings.FmOpen}" Click="OnFileManager" Visibility="Collapsed"/>
             <Button x:Name="BtnManagerOnly" Content="{x:Static p:Strings.FmManagerOnlyBtn}" Click="OnManagerOnly" Visibility="Collapsed"/>
             <Button Content="{x:Static p:Strings.TrayQuit}" Click="OnQuit"/>

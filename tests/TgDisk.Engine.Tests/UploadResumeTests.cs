@@ -229,3 +229,28 @@ public class ResumeAfterChunkSizeChangeTests
         Assert.Equal(d, await e.ReadAllAsync(n.Id, d.Length));
     }
 }
+
+public class IntegrityTests
+{
+    [Fact]
+    public async Task Verify_ReportsHealthy_ThenFindsMissingChunk()
+    {
+        await using var e = await Env.CreateAsync();
+        var d = RandomNumberGenerator.GetBytes(5 * 1024 * 1024);
+        e.Engine.CreateFolder(@"\docs");
+        var n = await e.PutAsync(@"\docs\a.bin", d);
+        await e.PutAsync(@"\ok.bin", RandomNumberGenerator.GetBytes(10_000));
+        var healthy = await e.Engine.VerifyIntegrityAsync();
+        Assert.True(healthy.IsHealthy);
+        Assert.Equal(2, healthy.FilesChecked);
+        Assert.Equal(4, healthy.ChunksChecked);
+
+        var second = e.Meta.Get(n.Id)!.Current!.Chunks[1];
+        await e.Tg.DeleteMessagesAsync(e.Ch, [second.MessageId], default);
+        var r = await e.Engine.VerifyIntegrityAsync();
+        var p = Assert.Single(r.Problems);
+        Assert.Equal(IntegrityProblemKind.MissingChunks, p.Kind);
+        Assert.Equal(@"\docs\a.bin", p.Path);
+        Assert.Contains("2 / 3", p.Detail);
+    }
+}

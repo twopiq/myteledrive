@@ -374,6 +374,14 @@ public sealed class AppController : ObservableObject
     }
 
     /// <summary>Kutayotgan yuklashlarni darhol yuboradi.</summary>
+    /// <summary>Diskni tekshiradi (faqat o'qiydi): fayl bo'laklari Telegram'da bormi. Dvigatel ishlamayotgan bo'lsa null.</summary>
+    public async Task<IntegrityReport?> VerifyIntegrityAsync(CancellationToken ct = default)
+    {
+        if (_engine is null) return null;
+        try { return await _engine.VerifyIntegrityAsync(ct).ConfigureAwait(false); }
+        catch (Exception e) when (e is not OperationCanceledException) { Message = LogRedactor.Redact(e.Message); _log("Yaxlitlik tekshiruvi xatosi: " + Message); return null; }
+    }
+
     public async Task SyncNowAsync(CancellationToken ct = default)
     {
         if (_fs is null || _engine is null) return;

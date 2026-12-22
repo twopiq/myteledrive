@@ -116,6 +116,52 @@ public sealed class DriveEngine : IAsyncDisposable
     }
 
     /// <summary>
+    /// Yaxlitlikni tekshiradi (faqat o'qiydi, hech narsani o'zgartirmaydi): har bir yuklangan faylning barcha bo'laklari xabarlari kanalda mavjudmi
+    /// va bo'laklar hajmi yig'indisi fayl hajmiga mosmi. Yuklanayotgan/navbatdagi fayllar o'tkazib yuboriladi.
+    /// </summary>
+    public async Task<IntegrityReport> VerifyIntegrityAsync(CancellationToken ct = default)
+    {
+        var files = _meta.LiveFilesWithContent()
+            .Where(n => !_staging.ContainsKey(n.Id) && !_outbox.Pending.Contains(n.Id)).ToList();
+        var problems = new List<IntegrityProblem>();
+        var existing = new Dictionary<long, HashSet<int>>();
+        int chunkCount = 0;
+        foreach (var g in files.SelectMany(n => n.Current!.Chunks).GroupBy(c => c.ChannelId))
+        {
+            var ch = await ResolveChannelAsync(g.Key).ConfigureAwait(false);
+            var ids = g.Select(c => c.MessageId).Distinct().ToList();
+            chunkCount += ids.Count;
+            var set = new HashSet<int>();
+            // katta ro'yxatni bo'laklab so'raymiz (har so'rovda ko'pi bilan 100 xabar)
+            foreach (var part in ids.Chunk(100))
+                set.UnionWith(await _policy.ExecuteAsync(() => _tg.GetExistingMessageIdsAsync(ch, part, ct), ct).ConfigureAwait(false));
+            existing[g.Key] = set;
+        }
+        foreach (var n in files)
+        {
+            var chunks = n.Current!.Chunks;
+            var missing = chunks.Where(c => !existing[c.ChannelId].Contains(c.MessageId)).Select(c => c.Index + 1).ToList();
+            if (missing.Count > 0)
+                problems.Add(new IntegrityProblem(n.Id, PathOf(n), IntegrityProblemKind.MissingChunks,
+                    $"Telegram'da yo'q bo'laklar: {string.Join(", ", missing)} / {chunks.Count}"));
+            else if (chunks.Sum(c => c.Length) != n.Size)
+                problems.Add(new IntegrityProblem(n.Id, PathOf(n), IntegrityProblemKind.SizeMismatch,
+                    $"bo'laklar yig'indisi {chunks.Sum(c => c.Length)} B, fayl hajmi {n.Size} B"));
+        }
+        Log?.Invoke($"Yaxlitlik tekshiruvi: {files.Count} fayl, {chunkCount} xabar, muammo: {problems.Count}.");
+        return new IntegrityReport(files.Count, chunkCount, problems);
+    }
+
+    private string PathOf(Node n)
+    {
+        var parts = new List<string> { n.Name };
+        var cur = n;
+        for (int i = 0; i < 64 && _meta.Get(cur.ParentId) is { } p && p.Id != Node.RootId; i++) { parts.Add(p.Name); cur = p; }
+        parts.Reverse();
+        return "\\" + string.Join("\\", parts);
+    }
+
+    /// <summary>
     /// Telegram'da (qo'lda) o'chirib yuborilgan fayllarni diskdan ham olib tashlaydi: fayl bo'laklaridan birortasining xabari kanalda
     /// qolmagan bo'lsa, fayl o'chirilgan deb belgilanadi (qolgan bo'laklari ham tozalanadi). Xato bo'lsa hech narsa o'chirilmaydi.
     /// Qaytadi: diskdan olib tashlangan fayllar soni.

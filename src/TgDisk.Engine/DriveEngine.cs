@@ -84,6 +84,9 @@ public sealed class DriveEngine : IAsyncDisposable
     /// <summary>Ixtiyoriy tashxis logi (masalan, har bir chunk yuklash tezligi).</summary>
     public Action<string>? Log { get; set; }
 
+    /// <summary>Import qilingan fayllar "Telegram" ichida turi bo'yicha papkalarga (Rasmlar, Videolar, ...) joylansin.</summary>
+    public bool ImportByCategory { get; set; }
+
     /// <summary>Kanalga tashqaridan (forward/qo'lda) qo'yilgan hujjatlarni diskda ko'rsatish uchun papka nomi.</summary>
     public string ImportFolderName { get; set; } = "Telegram";
     private int _importScanned; // kanal tarixida ko'rilgan eng katta xabar ID (keyingi skanerlash shundan boshlanadi)
@@ -111,6 +114,11 @@ public sealed class DriveEngine : IAsyncDisposable
             if (_meta.ExistsIncludingDeleted(id)) continue;
             var folder = _meta.EnsureFolderWithId(ImportFolderId, Node.RootId, ImportFolderName);
             string name = SanitizeName(m.FileName) ?? $"telegram_{m.Id}";
+            if (ImportByCategory)
+            {
+                var cat = ImportCategories.Of(name);
+                folder = _meta.EnsureFolderWithId(ImportCategories.FolderId(cat), folder.Id, cat);
+            }
             var chunk = new Chunk(0, 0, d.Size, d.Channel.Id, m.Id, d.DocumentId, d.AccessHash, d.FileReference, d.DcId, d.PhotoSize);
             var ver = new FileVersion(1, "", false, null, [chunk]);
             if (_meta.ImportFile(id, folder.Id, name, d.Size, m.Date, ver) is not null) { added++; _channels[d.Channel.Id] = d.Channel; }
@@ -541,6 +549,40 @@ public sealed class DriveEngine : IAsyncDisposable
                 _background.Add(t.ContinueWith(_ => { }, TaskScheduler.Default)); // xatolar e'tiborsiz
             }
         }
+    }
+
+    /// <summary>Papka ochilganda rasm/video/PDF/dastur fayllarining BOSHI (1 blok) fonda keshga olinadi — Explorer ikonka/eskizlari tez chiqadi.</summary>
+    public bool ThumbnailPrefetch { get; set; }
+    public const int PrefetchMaxFiles = 48;
+    private static readonly HashSet<string> PrefetchExt = new(StringComparer.OrdinalIgnoreCase)
+        { ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic", ".tif", ".tiff", ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".pdf", ".exe", ".msi", ".ico" };
+    private readonly SemaphoreSlim _prefetchGate = new(3, 3);
+
+    /// <summary>Papkadagi mos fayllarning birinchi blokini fonda yuklaydi (xatolar e'tiborsiz). Qaytadi: ishga tushirilgan yuklashlar soni.</summary>
+    public int PrefetchFolderHeads(string folderPath)
+    {
+        if (!ThumbnailPrefetch) return 0;
+        IReadOnlyList<Node> kids;
+        try { kids = List(folderPath); } catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return 0; }
+        int started = 0;
+        foreach (var n in kids)
+        {
+            if (started >= PrefetchMaxFiles) break;
+            if (n.Kind != NodeKind.File || n.Current is not { Encrypted: false, Chunks.Count: > 0 } ver || n.Size <= 0) continue;
+            if (!PrefetchExt.Contains(Path.GetExtension(n.Name)) || _staging.ContainsKey(n.Id)) continue;
+            var chunk = ver.Chunks[0];
+            long stored = Math.Min(StoredLength(ver, chunk), Block);
+            if (stored <= 0 || _cache.TryGet(chunk.DocumentId, 0) is not null) continue;
+            started++;
+            _background.Add(Task.Run(async () =>
+            {
+                await _prefetchGate.WaitAsync().ConfigureAwait(false);
+                try { await GetBlockAsync(chunk, StoredLength(ver, chunk), 0, (int)stored, CancellationToken.None).ConfigureAwait(false); }
+                catch (Exception) { /* e'tiborsiz */ }
+                finally { _prefetchGate.Release(); }
+            }));
+        }
+        return started;
     }
 
     /// <summary>Testlar va xavfsiz o'chirish uchun: fon yuklashlari tugashini kutadi.</summary>

@@ -28,10 +28,10 @@ Linux'da soxta gateway bilan avtomatik testlar har doim yoziladi, lekin haqiqiy 
 
 ## Bosqich 3b — Raqobatchi tahlilidan g'oyalar (Xerife TeleDisco, 2026-12-22)
 Manba: ochiq GitHub sahifasi (README + litsenziya). Litsenziya kodni o'rganishga ruxsat beradi, lekin o'zgartirilgan nusxani tarqatishga va sotishga yo'l qo'ymaydi: **kod ko'chirilmaydi, faqat g'oyalar** (o'z amalga oshirishimiz).
-Holat: REJADA, boshlanmagan (foydalanuvchi javobini kutmoqda: qaysi tartibda).
-1. **Sinxronlash jadvali**: "har kuni soat HH:MM da" (hozir faqat `SyncIntervalSeconds`). Sozlamalar oynasiga qo'shiladi. Kichik.
-2. **Ikonka/miniatyura oldindan yuklash**: Explorer papkasi ochilganda rasm/video/PDF/exe boshini fonda o'qib keshga qo'yish (faqat fayl boshi). Kichik–o'rta.
-3. **Mavjud Telegram fayllarini kategoriya bo'yicha import**: tanlangan chatlar (Saqlangan xabarlar, guruh, kanal) → Fotolar / Videolar / Musiqa / Hujjatlar / Dasturlar / Arxivlar / Boshqa; qo'shimcha joy ishlatmaydi (faqat indeks). Hozirgi kanal importi va foto importi kengaytiriladi. O'rta.
+Holat: 1, 2, 3-bandlar KODDA TAYYOR (0.1.14, real testda); 4 va 5 hali boshlanmagan (4 — kanal limiti xavfi, 5 — avval dizayn hujjati).
+1. ✅ **Sinxronlash jadvali**: "har kuni soat HH:MM da" (hozir faqat `SyncIntervalSeconds`). Sozlamalar oynasiga qo'shiladi. Kichik.
+2. ✅ **Ikonka/miniatyura oldindan yuklash**: Explorer papkasi ochilganda rasm/video/PDF/exe boshini fonda o'qib keshga qo'yish (faqat fayl boshi). Kichik–o'rta.
+3. ✅ (kanal importi toifalarga ajratiladi; boshqa chatlardan import — keyingi qadam) **Mavjud Telegram fayllarini kategoriya bo'yicha import**: tanlangan chatlar (Saqlangan xabarlar, guruh, kanal) → Fotolar / Videolar / Musiqa / Hujjatlar / Dasturlar / Arxivlar / Boshqa; qo'shimcha joy ishlatmaydi (faqat indeks). Hozirgi kanal importi va foto importi kengaytiriladi. O'rta.
 4. **Papka ⇄ shaxsiy kanal ikki tomonlama**: telefonda yaratilgan shaxsiy kanal avtomatik papka bo'ladi; nomni o'zgartirish ikki tomonga. Hozir `FolderChannels` bir tomonlama. O'rta, xavf: kanal soni limiti.
 5. **Keshsiz to'g'ridan-to'g'ri yuklash rejimi (ixtiyoriy)**: nusxalanayotgan baytlar vaqtinchalik fayl yozmasdan Telegram'ga oqadi (`C:` da joy kerak emas). Hozir fayl avval staging'ga to'liq yoziladi. Katta ish: davom ettirish, hash, qayta urinish mahalliy nusxaga tayanadi — alohida dizayn hujjati kerak; standart rejim o'zgarmaydi.
 - Chiqish sharti (har band): avtomatik testlar + real test; 5-band — avval dizayn hujjati.

@@ -119,7 +119,8 @@ public sealed class AppController : ObservableObject
         if (n.Language != old.Language) { Strings.Language = n.Language; LanguageChanged?.Invoke(n.Language); }
         return n.ChunkSizeMiB != old.ChunkSizeMiB || n.ParallelTransfers != old.ParallelTransfers || n.CacheMaxGiB != old.CacheMaxGiB
             || n.RetainedCacheMaxGiB != old.RetainedCacheMaxGiB || n.TrashRetentionDays != old.TrashRetentionDays
-            || n.KeepVersions != old.KeepVersions || n.SyncIntervalSeconds != old.SyncIntervalSeconds;
+            || n.KeepVersions != old.KeepVersions || n.SyncIntervalSeconds != old.SyncIntervalSeconds
+            || n.DailySyncTime != old.DailySyncTime || n.ImportByCategory != old.ImportByCategory || n.ThumbnailPrefetch != old.ThumbnailPrefetch;
     }
 
     private AppState _state = AppState.Starting;
@@ -239,6 +240,8 @@ public sealed class AppController : ObservableObject
             _engine.Log = _log;
             _engine.Exclude = new ExcludeMatcher(Config.ExcludePatterns);
             _engine.FolderChannels = Config.FolderChannels;
+            _engine.ImportByCategory = Config.ImportByCategory;
+            _engine.ThumbnailPrefetch = Config.ThumbnailPrefetch;
             _engine.ChannelTitlePrefix = Config.ControlChannelTitle;
             if (master is not null) _engine.Crypto = new EngineCrypto(master, _vault!.Get(KeyEncryptNew) != "0");
             _sync = new IndexSync(_meta, _gateway, channel, Config.DeviceId, new FloodPolicy(log: _log))
@@ -447,9 +450,19 @@ public sealed class AppController : ObservableObject
     /// <summary>Davriy fon sinxronlash (Config.SyncIntervalSeconds > 0 bo'lsa). Xatolar loopni to'xtatmaydi.</summary>
     private void StartSyncLoop()
     {
-        if (Config.SyncIntervalSeconds <= 0 || _syncLoopTask is { IsCompleted: false }) return;
+        if ((Config.SyncIntervalSeconds <= 0 && SyncSchedule.Next(DateTime.Now, Config.DailySyncTime) is null) || _syncLoopTask is { IsCompleted: false }) return;
         _syncLoop = new CancellationTokenSource();
-        var ct = _syncLoop.Token; var period = TimeSpan.FromSeconds(Config.SyncIntervalSeconds);
+        var ct = _syncLoop.Token; var period = TimeSpan.FromSeconds(Math.Max(Config.SyncIntervalSeconds, 15));
+        string daily = Config.DailySyncTime; bool periodic = Config.SyncIntervalSeconds > 0;
+        if (!periodic)
+        {
+            _syncLoopTask = Task.Run(async () =>
+            {
+                try { await DailyLoopAsync(daily, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { }
+            });
+            return;
+        }
         _syncLoopTask = Task.Run(async () =>
         {
             using var timer = new PeriodicTimer(period);
@@ -457,10 +470,25 @@ public sealed class AppController : ObservableObject
             {
                 // yangi qurilmada fayllar 5 daqiqa kutmasdan ko'rinishi uchun: ulangandan keyin darhol bir marta sinxronlaymiz
                 await SyncTickAsync(ct).ConfigureAwait(false);
+                var dailyTask = SyncSchedule.Next(DateTime.Now, daily) is null ? Task.CompletedTask : DailyLoopAsync(daily, ct);
                 while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false)) await SyncTickAsync(ct).ConfigureAwait(false);
+                await dailyTask.ConfigureAwait(false);
             }
             catch (OperationCanceledException) { }
         });
+    }
+
+    /// <summary>Har kuni belgilangan vaqtda sinxronlaydi (kompyuter uxlab qolsa, uyg'ongach ham o'sha kunning vaqti o'tgan bo'lsa keyingi kunga o'tadi).</summary>
+    private async Task DailyLoopAsync(string time, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && SyncSchedule.Next(DateTime.Now, time) is { } at)
+        {
+            _log($"Kunlik sinxronlash rejalashtirildi: {at:yyyy-MM-dd HH:mm}.");
+            while (DateTime.Now < at) await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, Math.Max(1, (at - DateTime.Now).TotalSeconds))), ct).ConfigureAwait(false);
+            _log("Kunlik sinxronlash boshlandi.");
+            await SyncTickAsync(ct).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromSeconds(61), ct).ConfigureAwait(false); // bir daqiqada ikki marta ishga tushmasin
+        }
     }
 
     /// <summary>Bitta davriy sinxronlash qadami: kutayotgan yuklashlar + indeks almashish. Xatolar log'ga yoziladi.</summary>

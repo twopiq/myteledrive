@@ -17,6 +17,12 @@ public sealed record AppConfig
         ["~$*", "*.tmp", ".~lock.*", "*.crdownload", "*.swp", "Thumbs.db", "desktop.ini", ".DS_Store"];
     /// <summary>Kanalga forward qilingan/qo'lda tashlangan fayllar diskda "Telegram" papkasida ko'rinsin.</summary>
     public bool ImportChannelFiles { get; init; } = true;
+    /// <summary>Import qilingan fayllar "Telegram" ichida turi bo'yicha papkalarga (Rasmlar, Videolar, ...) ajratilsin.</summary>
+    public bool ImportByCategory { get; init; } = true;
+    /// <summary>Papka ochilganda rasm/video/PDF/dastur fayllari boshi fonda oldindan yuklansin (ikonka va eskizlar tezroq chiqadi).</summary>
+    public bool ThumbnailPrefetch { get; init; } = true;
+    /// <summary>Har kuni shu vaqtda ("HH:mm") qo'shimcha sinxronlash; bo'sh — o'chiq.</summary>
+    public string DailySyncTime { get; init; } = "";
     /// <summary>Fayl to'liq o'qib bo'lingach kesh bloklari DARHOL o'chirilsin (standart: yo'q — kesh dastur yopilganda tozalanadi).</summary>
     public bool EvictCacheEarly { get; init; } = false;
     /// <summary>Telegram kanalida qo'lda o'chirilgan fayl diskdan ham olib tashlansin (sinxronlashda tekshiriladi).</summary>
@@ -74,6 +80,7 @@ public sealed record AppConfig
         ReadAheadMiB = Math.Clamp(ReadAheadMiB, 0, 64),
         FlushDelaySeconds = Math.Clamp(FlushDelaySeconds, 0, 3600),
         TotalSizeGiB = Math.Clamp(TotalSizeGiB, 1, 1 << 20),
+        DailySyncTime = SyncSchedule.Normalize(DailySyncTime),
         SyncIntervalSeconds = SyncIntervalSeconds <= 0 ? 0 : Math.Clamp(SyncIntervalSeconds, 15, 86400),
         ControlChannelTitle = string.IsNullOrWhiteSpace(ControlChannelTitle) ? "TgDisk" : ControlChannelTitle.Trim(),
         MountMode = MountMode is "winfsp" or "webdav" or "manager" or "cloud" ? MountMode : "auto",

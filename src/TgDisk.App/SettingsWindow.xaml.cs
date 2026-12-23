@@ -18,7 +18,8 @@ public partial class SettingsWindow : Window
         TrashBox.Text = cfg.TrashRetentionDays.ToString(); VerBox.Text = cfg.KeepVersions.ToString();
         ChunkBox.Text = cfg.ChunkSizeMiB.ToString(); ParBox.Text = cfg.ParallelTransfers.ToString();
         CacheBox.Text = cfg.CacheMaxGiB.ToString(); RetBox.Text = cfg.RetainedCacheMaxGiB.ToString();
-        SyncBox.Text = cfg.SyncIntervalSeconds.ToString();
+        SyncBox.Text = cfg.SyncIntervalSeconds.ToString(); DailyBox.Text = cfg.DailySyncTime;
+        ChkCat.IsChecked = cfg.ImportByCategory; ChkPre.IsChecked = cfg.ThumbnailPrefetch;
     }
 
     private static int Num(System.Windows.Controls.TextBox b, int fallback) => int.TryParse(b.Text.Trim(), out var v) ? v : fallback;
@@ -33,7 +34,8 @@ public partial class SettingsWindow : Window
             TrashRetentionDays = Num(TrashBox, cur.TrashRetentionDays), KeepVersions = Num(VerBox, cur.KeepVersions),
             ChunkSizeMiB = Num(ChunkBox, cur.ChunkSizeMiB), ParallelTransfers = Num(ParBox, cur.ParallelTransfers),
             CacheMaxGiB = Num(CacheBox, cur.CacheMaxGiB), RetainedCacheMaxGiB = Num(RetBox, cur.RetainedCacheMaxGiB),
-            SyncIntervalSeconds = Num(SyncBox, cur.SyncIntervalSeconds),
+            SyncIntervalSeconds = Num(SyncBox, cur.SyncIntervalSeconds), DailySyncTime = DailyBox.Text,
+            ImportByCategory = ChkCat.IsChecked == true, ThumbnailPrefetch = ChkPre.IsChecked == true,
         };
         bool restart = _c.ApplySettings(next);
         (Owner as MainWindow)?.Update();   // cheklov qatori darhol ko'rinsin/yo'qolsin

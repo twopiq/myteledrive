@@ -141,6 +141,9 @@ public static class Strings
     public static string SetCache => T("Kesh hajmi, GiB", "Cache size, GiB", "Размер кэша, ГиБ");
     public static string SetRetained => T("Yuklangan fayl nusxalari chegarasi, GiB", "Uploaded-file copies limit, GiB", "Лимит копий загруженных файлов, ГиБ");
     public static string SetSync => T("Sinxronlash oralig'i, soniya (0 — o'chiq)", "Sync interval, seconds (0 = off)", "Интервал синхронизации, сек (0 — выкл.)");
+    public static string SetDaily => T("Har kuni sinxronlash vaqti (SS:DD, bo'sh — o'chiq)", "Daily sync time (HH:MM, empty = off)", "Ежедневная синхронизация в (ЧЧ:ММ, пусто — выкл.)");
+    public static string SetImportCat => T("Telegramdan import qilingan fayllarni turi bo'yicha papkalarga ajratish", "Sort imported Telegram files into folders by type", "Раскладывать импортированные файлы Telegram по папкам по типу");
+    public static string SetPrefetch => T("Papka ochilganda ikonka/eskizlarni oldindan yuklash", "Prefetch icons/thumbnails when a folder opens", "Предзагружать значки и миниатюры при открытии папки");
     public static string SetSave => T("Saqlash", "Save", "Сохранить");
     public static string SetCancel => T("Bekor qilish", "Cancel", "Отмена");
     public static string SetRestartNote => T("Saqlandi. Tezlik cheklovi darhol ishlaydi; qolgan o'zgarishlar dasturni qayta ishga tushirgandan keyin kuchga kiradi.",

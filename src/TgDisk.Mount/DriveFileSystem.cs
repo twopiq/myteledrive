@@ -283,6 +283,7 @@ public sealed class DriveFileSystem : IDisposable
                 all.Add(new DirEntry("..", ToInfo(parent)));
             }
             all.AddRange(_engine.List(h.Path).Select(c => new DirEntry(c.Name, ToInfo(c))));
+            if (string.IsNullOrEmpty(marker)) _engine.PrefetchFolderHeads(h.Path); // ro'yxat birinchi marta ochilganda (keyingi sahifalarda emas)
             int start = 0;
             if (!string.IsNullOrEmpty(marker))
             {

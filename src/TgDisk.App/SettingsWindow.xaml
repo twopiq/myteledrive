@@ -25,7 +25,7 @@
         <GroupBox Header="{x:Static p:Strings.SetStorageGroup}">
             <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
                 <TextBlock Text="{x:Static p:Strings.SetTrashDays}" Margin="0,0,0,6"/><TextBox x:Name="TrashBox" Grid.Column="1" Margin="0,0,0,6"/>
                 <TextBlock Grid.Row="1" Text="{x:Static p:Strings.SetVersions}" Margin="0,0,0,6"/><TextBox x:Name="VerBox" Grid.Row="1" Grid.Column="1" Margin="0,0,0,6"/>
                 <TextBlock Grid.Row="2" Text="{x:Static p:Strings.SetChunk}" Margin="0,0,0,6"/><TextBox x:Name="ChunkBox" Grid.Row="2" Grid.Column="1" Margin="0,0,0,6"/>
@@ -33,6 +33,9 @@
                 <TextBlock Grid.Row="4" Text="{x:Static p:Strings.SetCache}" Margin="0,0,0,6"/><TextBox x:Name="CacheBox" Grid.Row="4" Grid.Column="1" Margin="0,0,0,6"/>
                 <TextBlock Grid.Row="5" Text="{x:Static p:Strings.SetRetained}" Margin="0,0,0,6"/><TextBox x:Name="RetBox" Grid.Row="5" Grid.Column="1" Margin="0,0,0,6"/>
                 <TextBlock Grid.Row="6" Text="{x:Static p:Strings.SetSync}" Margin="0,0,0,6"/><TextBox x:Name="SyncBox" Grid.Row="6" Grid.Column="1" Margin="0,0,0,6"/>
+                <TextBlock Grid.Row="7" Text="{x:Static p:Strings.SetDaily}" Margin="0,0,0,6"/><TextBox x:Name="DailyBox" Grid.Row="7" Grid.Column="1" Margin="0,0,0,6"/>
+                <CheckBox x:Name="ChkCat" Grid.Row="8" Grid.ColumnSpan="2" Content="{x:Static p:Strings.SetImportCat}" Margin="0,0,0,6"/>
+                <CheckBox x:Name="ChkPre" Grid.Row="9" Grid.ColumnSpan="2" Content="{x:Static p:Strings.SetPrefetch}" Margin="0,0,0,6"/>
             </Grid>
         </GroupBox>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">

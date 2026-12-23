@@ -105,6 +105,23 @@ public class UploadResumeTests
     }
 
     [Fact]
+    public async Task DeleteFile_WhileUploading_AbortsAtOnce_AndNextFileProceeds()
+    {
+        await using var e = await Env.CreateAsync();
+        e.Engine.PauseQueue();
+        var big = await e.PutAsync(@"\big.bin", Data());
+        var small = await e.PutAsync(@"\small.txt", new byte[10]);
+        e.Tg.UploadGate = ct => Task.Delay(Timeout.Infinite, ct);   // birinchi yuklash "osilib" turadi
+        e.Engine.ResumeQueue();
+        await WaitFor(() => e.Engine.GetUploadQueue().Any(q => q.State == UploadItemState.Uploading));
+        e.Tg.UploadGate = _ => Task.CompletedTask;
+        e.Engine.Delete(@"\big.bin");                                // faol yuklash o'chirildi
+        await WaitFor(() => e.Engine.GetUploadQueue().Count == 0, 5_000);
+        Assert.NotNull(e.Engine.Stat(@"\small.txt"));
+        Assert.Equal(1, Count(e));                                   // faqat small.txt Telegram'da, big yetim bo'laklari yo'q
+    }
+
+    [Fact]
     public async Task DeleteFile_RemovesPartialChunksFromTelegram()
     {
         await using var e = await Env.CreateAsync();

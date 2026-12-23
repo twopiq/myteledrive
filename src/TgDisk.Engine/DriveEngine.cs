@@ -308,8 +308,9 @@ public sealed class DriveEngine : IAsyncDisposable
     public void Delete(string path)
     {
         var n = _meta.Resolve(path) ?? throw new FileNotFoundException(path);
-        DropStaging(n.Id);
         _outbox.Remove(n.Id);
+        AbortActive(n.Id); // hozir yuklanayotgan bo'lsa darhol to'xtatiladi (aks holda joriy bo'lak tugaguncha navbat qotib turardi)
+        DropStaging(n.Id);
         DiscardPartial(n.Id);
         _meta.Delete(n.Id);
         SchedulePurge();

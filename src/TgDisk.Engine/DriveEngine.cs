@@ -1018,6 +1018,12 @@ public sealed class DriveEngine : IAsyncDisposable
             // tayyor bo'laklar SAQLANADI (yozuv _partial'da; shifrlangan bo'lsa nonce prefiksi bilan) — keyingi urinish faqat yetishmaganini yuklaydi.
             // faqat bitta bo'lakli (davom ettirib bo'lmaydigan) fayl yarim yuklangan bo'lsa tozalanadi
             if (!resumable) await TryDeleteAsync(target, chunks.Where(c => !done.ContainsKey(c.Index)).Select(c => c.MessageId).ToList()).ConfigureAwait(false);
+            else if (_meta.Get(node.Id) is null)
+            {
+                // yuklash paytida fayl o'chirilgan: tayyor bo'laklar yetim qolmasin va davom ettirish yozuvi qayta paydo bo'lmasin
+                await TryDeleteAsync(target, chunks.Where(c => !done.ContainsKey(c.Index)).Select(c => c.MessageId).ToList()).ConfigureAwait(false);
+                _partial.Delete(node.Id);
+            }
             throw;
         }
         finally { if (fileKey is not null) CryptographicOperations.ZeroMemory(fileKey); }

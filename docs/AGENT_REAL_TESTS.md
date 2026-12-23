@@ -147,3 +147,10 @@ Foydalanuvchi: "barcha testlarni ishga tushir qolib ketganlarini ham". Telegram 
 - **T14.6 Regressiya (qisqa):** T9 pauza/davom, T11.2 savat, T12.1 qidiruv.
 - **T14.7 T8:** parol noma'lum bo'lsa — SINALMADI deb qoldiring (hisob yaratmang; foydalanuvchi qarori kutilmoqda).
 - Hisobot: `reports/real-tests/<sana>-0.1.10-qolgan-testlar.md`. Kanal tarixini tozalash shart emas.
+
+## T15. Qisqa qayta tekshiruv (commit 7c19158, versiya 0.1.11)
+- **T15.1 Rasm importi (T14.1 takrori):** kanalda avvalgi 2 ta xabar (rasm, `kichik-fayl.txt`) turibdi — ularni ishlating (yangisini yuborish shart emas, Telegram Desktop qulfli bo'lsa). TgDisk'ni ishga tushiring, "Hozir sinxronlash". Kutilgan: jurnalda `Sinxronlash bosqichida xato [kanal fayllarini import qilish]` BO'LMASIN; `T:\Telegram\` qayta paydo bo'ladi (papka o'chirilgan edi), rasm ochiladi (hajmi >0, boshqa joyga nusxalab ko'ring), `kichik-fayl.txt` mazmuni to'g'ri; jurnalda `Kanaldan 2 ta fayl diskka qo'shildi`. Qaytadan: `T:\Telegram` va ichidagilarni T: dan o'chiring → yana "Hozir sinxronlash": o'chirilgan eski fayllar QAYTIB KELMASLIGI kerak va xato bo'lmasligi kerak.
+- **T15.2 Cheklov qatori:** Sozlamalar → yuklash 512 KiB/s, soatlar joriy soatni qamragan → "Saqlash": ASOSIY OYNADA (qayta ishga tushirmasdan, ≤2 s ichida) «Tezlik cheklovi hozir yoqilgan…» qatori ko'rinsin; jurnalda `Tezlik cheklovi sozlandi: … hozir amalda: yuklash 512 KiB/s`. Soatlarni joriy soatni qamramaydigan qiling → qator ≤2 s ichida yo'qolsin; jurnalda `hozir amalda: yuklash yo'q`. Oxirida limitlar 0, soatlar 0–0.
+- **T15.3 Navbat qotishi (kuzatuv):** 150 MiB fayl yuklashni boshlang, 2 ta kichik fayl ham navbatda; yuklanayotganini "Navbatdan olib tashlash" qiling, T: dan ham o'chiring. Kichik fayllar necha soniyada yuklana boshlashini o'lchang (kutilgan ≤ ~30 s). Qotib qolsa — jurnal parchasini (maxfiy ma'lumotsiz) hisobotga qo'ying.
+- **T15.4 Regressiya (qisqa):** "Diskni tekshirish", T9 pauza/davom (150 MiB).
+- Hisobot: `reports/real-tests/<sana>-0.1.11-qayta-tekshiruv.md` (versiya 0.1.11). T8 ni takrorlamang.

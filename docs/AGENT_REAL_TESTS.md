@@ -161,3 +161,10 @@ Foydalanuvchi: "testga uzat". T15.3 da faol 150 MiB faylni o'chirgach, kichik fa
 - **T16.2:** Xuddi shu, lekin o'chirish o'rniga navbat oynasida faol faylni tanlab "Navbatdan olib tashlash" bosing. Kutilgan: ro'yxatdan ≤ ~5 s ichida yo'qoladi, yuklash to'xtaydi, fayl T: da qoladi (mahalliy nusxa), k1/k2 ≤ ~30 s ichida yuklanadi. Agar tugma faol faylga ta'sir qilmasa — aniq nima ko'ringanini (ekran holati, jurnal) yozing.
 - **T16.3 regressiya (qisqa):** T9 pauza/davom 150 MiB, "Diskni tekshirish".
 - Hisobot: `reports/real-tests/<sana>-0.1.12-faol-yuklash.md`. T8 va kanal tozalash shart emas.
+
+## T17. "Navbatdan olib tashlash" tugmasi (versiya 0.1.13)
+T16.2 da tugma ta'sir qilmadi (dialog ko'rinmadi). Endi tanlov ID'lari alohida saqlanadi va dialog ochiq paytida ro'yxat yangilanmaydi.
+- **T17.1:** 150 MiB yuklanayotgan + navbatda k3.txt, k4.txt. Yuklash navbati oynasida k3.txt qatorini tanlang → "Navbatdan olib tashlash". **Kutilgan:** tasdiqlash dialogi (OK/Bekor) chiqadi — dialog matnini va chiqqan-chiqmaganini yozing (ilovaning alohida oynasi sifatida, taskbar'ni ham tekshiring); OK → k3 ro'yxatdan yo'qoladi, k4 yuklanadi.
+- **T17.2:** faol (yuklanayotgan) 150 MiB qatorini tanlab olib tashlang → dialog → OK → yuklash ≤5 s ichida to'xtashi (`Yuklash to'xtatildi`), fayl T: da qolishi, k4 ≤30 s da yuklanishi.
+- Agar yana ta'sir qilmasa: tugma bosilgan paytdagi ekran holati, tanlangan qatorning ko'rinishi (highlight bormi) va jurnal.
+- Hisobot: `reports/real-tests/<sana>-0.1.13-navbat-tugmasi.md`. Oxirida T:, savat bo'sh.

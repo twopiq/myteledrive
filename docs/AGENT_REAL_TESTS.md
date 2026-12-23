@@ -154,3 +154,10 @@ Foydalanuvchi: "barcha testlarni ishga tushir qolib ketganlarini ham". Telegram 
 - **T15.3 Navbat qotishi (kuzatuv):** 150 MiB fayl yuklashni boshlang, 2 ta kichik fayl ham navbatda; yuklanayotganini "Navbatdan olib tashlash" qiling, T: dan ham o'chiring. Kichik fayllar necha soniyada yuklana boshlashini o'lchang (kutilgan ≤ ~30 s). Qotib qolsa — jurnal parchasini (maxfiy ma'lumotsiz) hisobotga qo'ying.
 - **T15.4 Regressiya (qisqa):** "Diskni tekshirish", T9 pauza/davom (150 MiB).
 - Hisobot: `reports/real-tests/<sana>-0.1.11-qayta-tekshiruv.md` (versiya 0.1.11). T8 ni takrorlamang.
+
+## T16. Faol yuklashni o'chirish/olib tashlash (commit 9ec11fb, versiya 0.1.12)
+Foydalanuvchi: "testga uzat". T15.3 da faol 150 MiB faylni o'chirgach, kichik fayllar ~153 s kutgan edi.
+- **T16.1:** 150 MiB fayl yuklashni boshlang (kamida 10 s yuklansin), navbatda 2 ta kichik fayl (k1.txt, k2.txt). Yuklanayotgan faylni T: dan O'CHIRING (Explorer). Kutilgan: jurnalda `Yuklash to'xtatildi: …` ≤ ~5 s ichida, k1/k2 ≤ ~30 s ichida `Yuklash tugadi`. Jurnalda `FileNotFoundException … staging` xatosi bo'lmasin. O'lchang: o'chirishdan k1 yuklanishigacha necha soniya. Kanalda 150 MiB faylning yarim bo'laklari qolmasligi kerak (Savat/purge ishlagach; kerak bo'lsa "Diskni tekshirish").
+- **T16.2:** Xuddi shu, lekin o'chirish o'rniga navbat oynasida faol faylni tanlab "Navbatdan olib tashlash" bosing. Kutilgan: ro'yxatdan ≤ ~5 s ichida yo'qoladi, yuklash to'xtaydi, fayl T: da qoladi (mahalliy nusxa), k1/k2 ≤ ~30 s ichida yuklanadi. Agar tugma faol faylga ta'sir qilmasa — aniq nima ko'ringanini (ekran holati, jurnal) yozing.
+- **T16.3 regressiya (qisqa):** T9 pauza/davom 150 MiB, "Diskni tekshirish".
+- Hisobot: `reports/real-tests/<sana>-0.1.12-faol-yuklash.md`. T8 va kanal tozalash shart emas.

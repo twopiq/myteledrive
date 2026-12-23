@@ -75,3 +75,18 @@ public class RateChangeTests
         finally { TransferLimits.Settings = old; }
     }
 }
+
+public class LimiterRecoveryTests
+{
+    [Fact]
+    public async Task LongQueue_IsReleasedQuickly_WhenLimitIsRemoved()
+    {
+        long rate = 1;                                            // 1 B/s: 500 KiB = ~6 kun
+        long now = 0; int slices = 0;
+        var rl = new RateLimiter(() => rate, () => now, (d, _) => { slices++; now += d.Ticks; rate = 0; return Task.CompletedTask; });
+        await rl.WaitAsync(512 * 1024, default);                  // birinchi chaqiruv kutmaydi
+        await rl.WaitAsync(512 * 1024, default);                  // ikkinchisi katta kutish rejalaydi, lekin chegara 0 bo'ldi
+        Assert.Equal(1, slices);                                  // bitta bo'lak (<=1 s) kutdi va chiqdi
+        Assert.True(TimeSpan.FromTicks(now) <= TimeSpan.FromSeconds(1));
+    }
+}

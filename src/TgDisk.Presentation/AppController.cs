@@ -328,22 +328,33 @@ public sealed class AppController : ObservableObject
             if (string.IsNullOrEmpty(password)) throw new System.Security.Cryptography.CryptographicException("Parol bo'sh.");
             await Task.Run(() => bundle.Unwrap(password), ct).ConfigureAwait(false); // noto'g'ri parol — CryptographicException
         }
+        bool encryptNewBefore = EncryptNewFiles;
         SetEncryptNewFiles(false); // bundan keyin yuklanadigan hamma narsa ochiq holda
-        var files = _meta.LiveFilesWithContent().Where(n => n.Current!.Encrypted && n.Size > 0).ToList();
-        int done = 0; progress?.Invoke(0, files.Count);
-        foreach (var f in files)
+        int done = 0;
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            await _engine.PrepareWriteAsync(f.Id, truncate: false, ct).ConfigureAwait(false); // shifrlangan versiyani ochib staging'ga oladi
-            var first = new byte[1];
-            if (await _engine.ReadAsync(f.Id, 0, first, ct).ConfigureAwait(false) < 1) throw new IOException("Faylni o'qib bo'lmadi: " + f.Name);
-            _engine.Write(f.Id, 0, first); // o'zgarmagan bayt: faylni "o'zgargan" deb belgilaydi, yangi versiya ochiq holda yuklanadi
-            await _engine.FlushAsync(f.Id, ct).ConfigureAwait(false);
-            done++;
-            progress?.Invoke(done, files.Count);
+            var files = _meta.LiveFilesWithContent().Where(n => n.Current!.Encrypted && n.Size > 0).ToList();
+            progress?.Invoke(0, files.Count);
+            foreach (var f in files)
+            {
+                ct.ThrowIfCancellationRequested();
+                await _engine.PrepareWriteAsync(f.Id, truncate: false, ct).ConfigureAwait(false); // shifrlangan versiyani ochib staging'ga oladi
+                var first = new byte[1];
+                if (await _engine.ReadAsync(f.Id, 0, first, ct).ConfigureAwait(false) < 1) throw new IOException("Faylni o'qib bo'lmadi: " + f.Name);
+                _engine.Write(f.Id, 0, first); // o'zgarmagan bayt: faylni "o'zgargan" deb belgilaydi, yangi versiya ochiq holda yuklanadi
+                await _engine.FlushAsync(f.Id, ct).ConfigureAwait(false);
+                done++;
+                progress?.Invoke(done, files.Count);
+            }
+            var left = _meta.LiveFilesWithContent().Count(n => n.Current!.Encrypted && n.Size > 0);
+            if (left > 0) throw new IOException(Strings.EncDisableIncomplete(left));
         }
-        var left = _meta.LiveFilesWithContent().Count(n => n.Current!.Encrypted && n.Size > 0);
-        if (left > 0) throw new IOException($"{left} ta fayl hali shifrlangan holda — shifrlash o'chirilmadi (qayta urinib ko'ring).");
+        catch
+        {
+            // o'chirish bajarilmadi: shifrlash yoqilgan qoladi, shuning uchun yangi fayllar yana shifrlanishi SHART (aks holda ochiq yuklanib qoladi)
+            SetEncryptNewFiles(encryptNewBefore);
+            throw;
+        }
 
         await _engine.PurgeEncryptedLeftoversAsync(ct).ConfigureAwait(false); // kalitsiz o'qib bo'lmaydigan eski versiyalar/savat
         _engine.Crypto = null;

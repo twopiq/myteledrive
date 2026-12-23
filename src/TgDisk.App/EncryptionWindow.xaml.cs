@@ -73,7 +73,13 @@ public partial class EncryptionWindow : Window
         finally { BtnRecovery.IsEnabled = true; }
     }
 
-    private void OnToggleNew(object sender, RoutedEventArgs e) => _c.SetEncryptNewFiles(ChkNew.IsChecked == true);
+    // Click emas, Checked/Unchecked: avtomatlashtirish (UIA Toggle) va klaviatura ham o'zgarishni saqlaydi
+    private void OnToggleNew(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || !_c.EncryptionEnabled) return;
+        bool want = ChkNew.IsChecked == true;
+        if (want != _c.EncryptNewFiles) _c.SetEncryptNewFiles(want);
+    }
 
     private async void OnChangePassword(object sender, RoutedEventArgs e)
     {

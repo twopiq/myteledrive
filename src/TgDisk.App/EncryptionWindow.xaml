@@ -28,7 +28,7 @@
         </StackPanel>
 
         <StackPanel x:Name="ManagePanel" Visibility="Collapsed">
-            <CheckBox x:Name="ChkNew" Content="{x:Static p:Strings.EncNewFiles}" Margin="0,0,0,10" Click="OnToggleNew"/>
+            <CheckBox x:Name="ChkNew" Content="{x:Static p:Strings.EncNewFiles}" Margin="0,0,0,10" Checked="OnToggleNew" Unchecked="OnToggleNew"/>
             <TextBlock Text="{x:Static p:Strings.EncCurrentPassword}"/>
             <PasswordBox x:Name="PwOld" Padding="4" Margin="0,2,0,6"/>
             <TextBlock Text="{x:Static p:Strings.EncNewPasswordLabel}"/>

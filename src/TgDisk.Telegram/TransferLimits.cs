@@ -27,12 +27,12 @@ public sealed class RateLimiter(Func<long> bytesPerSec, Func<long>? nowTicks = n
     public Action<long>? RateChanged { get; set; }
 
     /// <summary><paramref name="bytes"/> bayt uchun navbat; tezlik chegarasidan oshmaslik uchun kerak bo'lsa kutadi.</summary>
-    public Task WaitAsync(int bytes, CancellationToken ct)
+    public async Task WaitAsync(int bytes, CancellationToken ct)
     {
         long rate = bytesPerSec();
         long prev = Interlocked.Exchange(ref _lastRate, rate);
         if (prev != rate && prev >= 0) RateChanged?.Invoke(rate);
-        if (rate <= 0 || bytes <= 0) { lock (_gate) _next = 0; return Task.CompletedTask; }
+        if (rate <= 0 || bytes <= 0) { lock (_gate) _next = 0; return; }
         TimeSpan wait;
         lock (_gate)
         {
@@ -41,8 +41,17 @@ public sealed class RateLimiter(Func<long> bytesPerSec, Func<long>? nowTicks = n
             _next = start + (long)((double)bytes / rate * TimeSpan.TicksPerSecond);
             wait = TimeSpan.FromTicks(start - now);
         }
-        return wait <= TimeSpan.Zero ? Task.CompletedTask : _delay(wait, ct);
+        // uzoq kutish bo'laklarga bo'linadi: chegara o'zgarsa (masalan 0 ga qaytarilsa) navbatda turganlar darhol bo'shaydi
+        while (wait > TimeSpan.Zero)
+        {
+            var slice = wait > MaxSlice ? MaxSlice : wait;
+            await _delay(slice, ct).ConfigureAwait(false);
+            wait -= slice;
+            if (bytesPerSec() != rate) { lock (_gate) _next = 0; return; }
+        }
     }
+
+    private static readonly TimeSpan MaxSlice = TimeSpan.FromSeconds(1);
 
     public void Wait(int bytes, CancellationToken ct = default) => WaitAsync(bytes, ct).GetAwaiter().GetResult();
 }

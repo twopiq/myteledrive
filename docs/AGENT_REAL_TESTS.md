@@ -184,3 +184,12 @@ Foydalanuvchi: "Ha, qisqa test topshir". T18.5 da T8 konsolida `SessionStream ra
 - **T19.2 T8 (qisqa takror):** T18.5 dagi usul bilan (foydalanuvchi parolni bergan) `TgDiskT8` sifatida ishga tushiring; konsol/jurnalda `NotSupportedException` chiqmasligi kerak; Telegramga ulanish va indeks sinxronlash o'tishi kerak. Imkon bo'lsa T8 ichida `T:` yoki UNC diskda fayllar ro'yxati ko'rinishini tekshiring (boshqa usul bilan, masalan T8 sifatida `cmd /c dir` ni `Start-Process -Credential` orqali fayliga yo'naltirib). Keyin T8 ni yoping (`taskkill` kerak bo'lsa ruxsat), asl profilga qayting va `T:` ulanishini tekshiring. Parolni yozmang.
 - **T19.3:** 150 MiB faylni yuklashni boshlang, 10 s dan keyin T: dan o'chiring. Kutilgan: yuklash to'xtaydi; keyin "Diskni tekshirish" muammo 0 va kanalda yangi `*.part001` yetim bo'lagi QOLMASLIGI (Telegram Desktop qulfli bo'lsa buni tekshirmang).
 - Hisobot: `reports/real-tests/<sana>-0.1.15-sessiya.md`. Oxirida T: va savat bo'sh, shifrlash o'chiq, limitlar 0.
+
+## T20. T8 da fayllar ko'rinishi (versiya 0.1.15, yangi build shart emas)
+Foydalanuvchi: "Avval T8 fayllar". T19.2 da disk bo'sh edi, shuning uchun T8 da fayllar ro'yxati tasdiqlanmadi.
+1. Birinchi foydalanuvchida T: ga 3 ta fayl yuklang: `t8a.txt` (kichik, ma'lum matn), `t8b.bin` (5 MiB tasodifiy, SHA256 ni yozib oling), papka `T8papka\ichki.txt`. Barchasi yuklanib bo'lguncha kuting (navbat bo'sh; jurnalda `Yuklash tugadi`), so'ng "Hozir sinxronlash" (indeks kanalga chiqsin).
+2. Birinchi foydalanuvchida TgDisk ni GUI "Chiqish" bilan yoping.
+3. T18.5/T19.2 dagi usul bilan (foydalanuvchi parolni bergan; yozmang, o'zgartirmang) `TgDiskT8` sifatida TgDisk ni ishga tushiring. Indeks sinxronlansin (jurnal `Indeks sinxronlash`).
+4. T8 sifatida fayllar ro'yxatini oling: `Start-Process -Credential` bilan `cmd /c dir /s \\tgdisk\t > <T8 ham, siz ham o'qiy oladigan papka>\t8-dir.txt` (masalan `C:\Users\Public\t8-dir.txt`). Kutilgan: `t8a.txt`, `t8b.bin`, `T8papka\ichki.txt` ro'yxatda. Mumkin bo'lsa T8 sifatida `t8a.txt` mazmunini va `t8b.bin` SHA256 ini ham o'qing (`Get-FileHash \\tgdisk\t\t8b.bin` T8 kontekstida) va asl bilan solishtiring. Natijani yozib, so'ng `C:\Users\Public\t8-*.txt` fayllarini o'chiring.
+5. T8 ni yoping (kerak bo'lsa `taskkill /F`), asl profilga qayting, TgDisk ni qayta ishga tushirib `T:` ulanishini tekshiring. Yuklangan sinov fayllarini T: dan o'chirib Savatni "Butunlay o'chirish" bilan bo'shating.
+- Hisobot: `reports/real-tests/<sana>-0.1.15-t8-fayllar.md`. Parolni hisobotga yozmang.

@@ -111,7 +111,15 @@ public sealed class MetadataStore : IDisposable
     {
         lock (_gate)
         {
-            if (_nodes.TryGetValue(id, out var existing)) return existing;
+            if (_nodes.TryGetValue(id, out var existing))
+            {
+                if (!existing.Deleted) return existing;
+                // foydalanuvchi "Telegram" papkasini o'chirgan (tombstone): yangi import uchun uni qayta tiklaymiz, aks holda ichiga fayl qo'shib bo'lmaydi
+                Require(parentId);
+                Update(existing with { Deleted = false, DeletedAt = null, ParentId = parentId, Name = name, Modified = _now() });
+                FixStructure(id);
+                return _nodes[id];
+            }
             Require(parentId);
             var now = _now();
             _clock = _clock.Tick(now);

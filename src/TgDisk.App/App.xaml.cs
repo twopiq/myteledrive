@@ -70,7 +70,8 @@ public partial class App : Application
         bool wasBusy = false;
         ui.Tick += (_, _) =>
         {
-            bool busy = _controller.PendingUploads > 0 || _controller.UploadProgress is not null || TgDisk.Telegram.FloodWatch.Current is not null;
+            bool busy = _controller.PendingUploads > 0 || _controller.UploadProgress is not null || TgDisk.Telegram.FloodWatch.Current is not null
+                || TgDisk.Telegram.TransferLimits.EffectiveNow() != (0, 0);   // cheklov qatori jadval bo'yicha paydo bo'lib/yo'qolib turadi
             // yuklash tugagan zahoti ham bir marta yangilaymiz, aks holda oyna "99%, 1 soniya qoldi" holatida qotib qoladi
             if (busy || wasBusy) { _tray?.Refresh(); if (_main is { IsVisible: true }) _main.Update(); }
             wasBusy = busy;

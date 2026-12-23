@@ -36,6 +36,7 @@ public partial class SettingsWindow : Window
             SyncIntervalSeconds = Num(SyncBox, cur.SyncIntervalSeconds),
         };
         bool restart = _c.ApplySettings(next);
+        (Owner as MainWindow)?.Update();   // cheklov qatori darhol ko'rinsin/yo'qolsin
         if (restart) MessageBox.Show(this, Strings.SetRestartNote, Strings.SetTitle, MessageBoxButton.OK, MessageBoxImage.Information);
         Close();
     }

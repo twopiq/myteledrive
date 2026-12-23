@@ -109,6 +109,11 @@ public sealed class AppController : ObservableObject
         var n = updated.Normalize() with { DeviceId = old.DeviceId, SchemaVersion = old.SchemaVersion };
         Config = n;
         TgDisk.Telegram.TransferLimits.Settings = n.ToLimits();
+        if (n.UploadLimitKiBps != old.UploadLimitKiBps || n.DownloadLimitKiBps != old.DownloadLimitKiBps || n.LimitFromHour != old.LimitFromHour || n.LimitToHour != old.LimitToHour)
+        {
+            var (up, down) = TgDisk.Telegram.TransferLimits.EffectiveNow();
+            _log($"Tezlik cheklovi sozlandi: yuklash {n.UploadLimitKiBps} KiB/s, yuklab olish {n.DownloadLimitKiBps} KiB/s, soatlar {n.LimitFromHour}–{n.LimitToHour}; hozir amalda: yuklash {(up <= 0 ? "yo'q" : (up / 1024) + " KiB/s")}, yuklab olish {(down <= 0 ? "yo'q" : (down / 1024) + " KiB/s")}.");
+        }
         try { AppConfigStore.Save(_paths.Config, n); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _log("Sozlamani saqlab bo'lmadi: " + e.Message); }
         if (n.Language != old.Language) { Strings.Language = n.Language; LanguageChanged?.Invoke(n.Language); }

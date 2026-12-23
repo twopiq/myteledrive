@@ -26,6 +26,21 @@ public class ImportCacheTests
     }
 
     [Fact]
+    public async Task Import_works_again_after_user_deleted_the_Telegram_folder()
+    {
+        await using var e = await Env.CreateAsync();
+        int first = e.Tg.AddForeignPhoto(e.Ch, RandomNumberGenerator.GetBytes(10_000));
+        Assert.Equal(1, await e.Engine.ImportForeignAsync());
+        e.Engine.Delete($@"\Telegram\photo_{first}.jpg"); e.Engine.Delete(@"\Telegram");   // tozalash: papkaning o'zi ham o'chirildi
+        var data = RandomNumberGenerator.GetBytes(20_000);
+        int second = e.Tg.AddForeignPhoto(e.Ch, data);
+        Assert.Equal(1, await e.Engine.ImportForeignAsync());                                  // oldin "Tugun topilmadi" bilan yiqilardi
+        var node = e.Engine.Stat($@"\Telegram\photo_{second}.jpg")!;
+        Assert.Equal(data, await e.ReadAllAsync(node.Id, data.Length));
+        Assert.Null(e.Engine.Stat($@"\Telegram\photo_{first}.jpg"));                          // eski o'chirilgan rasm qaytib kelmaydi
+    }
+
+    [Fact]
     public async Task Foreign_photo_in_channel_appears_on_disk_as_jpg_and_is_readable_after_restart()
     {
         await using var e = await Env.CreateAsync();

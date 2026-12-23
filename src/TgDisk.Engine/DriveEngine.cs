@@ -756,7 +756,8 @@ public sealed class DriveEngine : IAsyncDisposable
                     lock (_activeGate) { _activeId = Guid.Empty; _activeCts = null; }
                     st.Gate.Release(); _progress.End();
                 }
-                if (controlled && _cancelRequested.TryRemove(id, out _)) FinishCancel(id);
+                bool cancelWanted = _cancelRequested.TryRemove(id, out _);
+                if (controlled && cancelWanted) FinishCancel(id);
             }
         }
         finally { _outboxLock.Release(); }
@@ -811,9 +812,12 @@ public sealed class DriveEngine : IAsyncDisposable
     public void CancelUpload(Guid id)
     {
         if (!_outbox.Pending.Contains(id)) return;
-        bool active; lock (_activeGate) active = _activeId == id;
         _outbox.Remove(id);
-        if (active) { _cancelRequested[id] = 0; AbortActive(id); } // tozalash yuklash sikli tomonidan (Gate bo'shagach)
+        // "faol" belgisini o'qish va bekor-qilish bayrog'ini qo'yish BIR qulf ichida: aks holda yuklash sikli shu oraliqda tugab,
+        // bayroqni ko'rmay qolishi va yarim bo'laklar kanalda yetim qolishi mumkin edi (poyga)
+        bool active;
+        lock (_activeGate) { active = _activeId == id; if (active) _cancelRequested[id] = 0; }
+        if (active) AbortActive(id); // tozalash yuklash sikli tomonidan (Gate bo'shagach)
         else FinishCancel(id);
     }
 

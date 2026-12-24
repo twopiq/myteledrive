@@ -42,7 +42,7 @@ Holat: 1, 2, 3 real testdan o'tdi (0.1.14); 4 KODDA TAYYOR (0.1.16, real testda)
 
 ## Bosqich 5 — Zaxiralash va ulashish
 1. ✅ (KODDA TAYYOR, 0.1.17, real testda) **Papkani avtomatik zaxiralash** (bir tomonlama: Windows papkasi → `T:\Backup\...`): `FileSystemWatcher` + dastlabki skan, chiqarish shablonlari, o'chirishni aks ettirish — ixtiyoriy va savat bilan himoyalangan (Bosqich 2 shart).
-2. **Ulashish havolasi**: Telegram'ning o'z imkoniyatlari bilan cheklangan; xavfsizlik va foydalanish shartlari (ToS) oldin ko'rib chiqiladi. Shifrlangan fayllar uchun mumkin emas.
+2. ✅ (KODDA TAYYOR, 0.1.18, real testda) **Ulashish havolasi**: o'z kompyuteringizdagi kichik HTTP server (`ShareServer`) `http://<manzil>:<port>/s/<128-bit token>` orqali FAQAT bitta faylni beradi (Range bilan). Muddat (soat) va yuklashlar soni cheklanadi, bekor qilinadi; papka ro'yxati yo'q, noma'lum/eskirgan token — bir xil 404. Standart: faqat shu kompyuter (127.0.0.1); Sozlamalarda «tarmoq» yoqilsa LAN IP bilan. Shifrlangan va hali yuklanmagan fayl ulashilmaydi. Telegram'ning o'z ommaviy havolasi ISHLATILMAYDI (ToS/xavfsizlik: kanal yopiq qoladi, fayl manbasi o'zingizda). Cheklov: kompyuter yoqilgan va TgDisk ishlab turishi kerak; internetga chiqarish (port ochish/tunnel) foydalanuvchi ixtiyorida va tavsiya etilmaydi.
 
 ## Bosqich 6 — Tarqatish
 - Release (`v*` tegi; hozir sessiya proksisi teg yaratishni rad etadi → foydalanuvchi o'zi yaratadi), yangilash o'rnatuvchisini (bosqich 20) Windows'da sinash.

@@ -120,7 +120,8 @@ public sealed class AppController : ObservableObject
         return n.ChunkSizeMiB != old.ChunkSizeMiB || n.ParallelTransfers != old.ParallelTransfers || n.CacheMaxGiB != old.CacheMaxGiB
             || n.RetainedCacheMaxGiB != old.RetainedCacheMaxGiB || n.TrashRetentionDays != old.TrashRetentionDays
             || n.KeepVersions != old.KeepVersions || n.SyncIntervalSeconds != old.SyncIntervalSeconds
-            || n.DailySyncTime != old.DailySyncTime || n.ImportByCategory != old.ImportByCategory || n.SyncChannelFolders != old.SyncChannelFolders || n.ThumbnailPrefetch != old.ThumbnailPrefetch;
+            || n.DailySyncTime != old.DailySyncTime || n.ImportByCategory != old.ImportByCategory || n.SyncChannelFolders != old.SyncChannelFolders || n.ThumbnailPrefetch != old.ThumbnailPrefetch
+            || n.ShareLan != old.ShareLan || n.SharePort != old.SharePort;
     }
 
     private AppState _state = AppState.Starting;
@@ -268,6 +269,7 @@ public sealed class AppController : ObservableObject
             _engine.StartOutboxInBackground(); // oldingi sessiyadan qolgan yuklashlar: diskni ulashni kutdirmaydi
             StartSyncLoop();
             RestartBackupWatchers();
+            StartShare();
         }
         catch (Exception e) when (e is not OperationCanceledException) { Fail(e); }
     }
@@ -497,6 +499,24 @@ public sealed class AppController : ObservableObject
     }
 
     // ---------------- papkani zaxiralash ----------------
+    private ShareServer? _shareServer;
+    private ShareStore? _shareStore;
+    /// <summary>Ulashish xizmati (disk ulangach mavjud).</summary>
+    public ShareService? Share { get; private set; }
+
+    private void StartShare()
+    {
+        if (_engine is null) return;
+        try
+        {
+            _shareStore ??= new ShareStore(Path.Combine(_paths.AccountDir(AccountId), "shares.json"));
+            _shareServer = new ShareServer(_engine, _shareStore, _log);
+            _shareServer.Start(Config.SharePort, Config.ShareLan);
+        }
+        catch (IOException e) { _log("Ulashish serveri ishga tushmadi: " + e.Message); _shareServer = null; }
+        Share = new ShareService(_engine, _shareStore!, _shareServer);
+    }
+
     private BackupRunner? _backup;
     private BackupWatcher? _backupWatcher;
     private readonly SemaphoreSlim _backupGate = new(1, 1);
@@ -635,6 +655,8 @@ public sealed class AppController : ObservableObject
         try
         {
             _backupWatcher?.Dispose(); _backupWatcher = null;
+            if (_shareServer is not null) { await _shareServer.DisposeAsync().ConfigureAwait(false); _shareServer = null; }
+            Share = null;
             if (_syncLoop is not null) { _syncLoop.Cancel(); try { await (_syncLoopTask ?? Task.CompletedTask).ConfigureAwait(false); } catch (OperationCanceledException) { } }
             // Muloyim to'xtatish: kichik fayllar yuklanib ulgurishi uchun qisqa muhlat; katta yuklash tugamasa BEKOR qilinadi
             // (fayl staging/outbox'da qoladi va keyingi ishga tushirishda davom etadi) — dastur hech qachon yuklash tugashini kutib qotib qolmaydi.

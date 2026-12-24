@@ -23,6 +23,10 @@ public sealed record AppConfig
     public TgDisk.Engine.BackupJob[] BackupJobs { get; init; } = [];
     /// <summary>"TgDisk · Nom" nomli o'z kanallari avtomatik papka bo'lsin; papka/kanal nomi ikki tomonga o'zgarsin; kanalga tashlangan fayllar ko'rinsin.</summary>
     public bool SyncChannelFolders { get; init; } = true;
+    /// <summary>Ulashish serveri: true — tarmoqdagi boshqa qurilmalar ham havolani ocha oladi (standart: faqat shu kompyuter).</summary>
+    public bool ShareLan { get; init; } = false;
+    /// <summary>Ulashish serveri porti (0 — har safar tasodifiy; havola URL'i portga bog'liq, shuning uchun qat'iy port tavsiya etiladi).</summary>
+    public int SharePort { get; init; } = 0;
     /// <summary>Papka ochilganda rasm/video/PDF/dastur fayllari boshi fonda oldindan yuklansin (ikonka va eskizlar tezroq chiqadi).</summary>
     public bool ThumbnailPrefetch { get; init; } = true;
     /// <summary>Har kuni shu vaqtda ("HH:mm") qo'shimcha sinxronlash; bo'sh — o'chiq.</summary>
@@ -86,6 +90,7 @@ public sealed record AppConfig
         TotalSizeGiB = Math.Clamp(TotalSizeGiB, 1, 1 << 20),
         DailySyncTime = SyncSchedule.Normalize(DailySyncTime),
         BackupJobs = BackupJobsNormalizer.Normalize(BackupJobs),
+        SharePort = SharePort is >= 1024 and <= 65535 ? SharePort : 0,
         SyncIntervalSeconds = SyncIntervalSeconds <= 0 ? 0 : Math.Clamp(SyncIntervalSeconds, 15, 86400),
         ControlChannelTitle = string.IsNullOrWhiteSpace(ControlChannelTitle) ? "TgDisk" : ControlChannelTitle.Trim(),
         MountMode = MountMode is "winfsp" or "webdav" or "manager" or "cloud" ? MountMode : "auto",

@@ -132,7 +132,7 @@ public partial class MainWindow : Window
     {
         if (_c.Engine is not { } engine) return;
         if (_fm is { IsLoaded: true }) { _fm.Activate(); return; }
-        _fm = new FileManagerWindow(new FileManagerViewModel(engine));
+        _fm = new FileManagerWindow(new FileManagerViewModel(engine)) { Share = _c.Share };
         _fm.Closed += (_, _) => _fm = null;
         _fm.Show();
     }

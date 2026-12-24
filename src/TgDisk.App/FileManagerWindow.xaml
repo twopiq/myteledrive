@@ -15,6 +15,7 @@
             <Button Content="{x:Static p:Strings.FmRename}" Click="OnRename"/>
             <Button Content="{x:Static p:Strings.FmDelete}" Click="OnDelete"/>
             <Button Content="{x:Static p:Strings.VersionsBtn}" Click="OnVersions"/>
+            <Button Content="{x:Static p:Strings.ShareBtn}" Click="OnShare"/>
         </WrapPanel>
         <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="180"/></Grid.ColumnDefinitions>

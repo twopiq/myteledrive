@@ -34,6 +34,8 @@ public sealed class Env : IAsyncDisposable
 
     public void Open(long chunk, long cacheMax, int readAhead, long retainMax = long.MaxValue)
     {
+        // "qayta ishga tushish": Windows'da eski store journal faylini ochiq ushlab turadi (FileShare.Read) — avval yopiladi (Linux'da bu sezilmaydi)
+        try { Meta?.Dispose(); } catch (ObjectDisposedException) { }
         Meta = new MetadataStore(Path.Combine(Dir, "index"), Device);
         Cache = new BlockCache(Path.Combine(Dir, "cache"), cacheMax);
         Engine = new DriveEngine(Meta, Tg, Ch, Cache, Path.Combine(Dir, "staging"), Path.Combine(Dir, "outbox.txt"),

@@ -11,7 +11,7 @@
             <Button Content="{x:Static p:Strings.BackupRemove}" Click="OnRemove"/>
             <Button x:Name="BtnRun" Content="{x:Static p:Strings.BackupRunNow}" Click="OnRun"/>
         </WrapPanel>
-        <CheckBox x:Name="ChkMirror" DockPanel.Dock="Top" Content="{x:Static p:Strings.BackupMirror}" Click="OnMirror" Margin="0,0,0,8"/>
+        <CheckBox x:Name="ChkMirror" DockPanel.Dock="Top" Content="{x:Static p:Strings.BackupMirror}" Checked="OnMirror" Unchecked="OnMirror" Margin="0,0,0,8"/>
         <StatusBar DockPanel.Dock="Bottom"><StatusBarItem><TextBlock x:Name="StatusText" TextWrapping="Wrap"/></StatusBarItem></StatusBar>
         <ListView x:Name="List" SelectionMode="Single" SelectionChanged="OnSelection">
             <ListView.View>

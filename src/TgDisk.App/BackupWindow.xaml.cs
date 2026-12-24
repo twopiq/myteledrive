@@ -25,6 +25,7 @@ public partial class BackupWindow : Window
         Refresh();
     }
 
+    private bool _syncing;   // dasturiy o'zgarish (tanlov almashganda) sozlamani o'zgartirmasligi uchun
     private Guid? SelectedId => (List.SelectedItem as BackupRow)?.Id;
 
     private void Refresh(Guid? select = null)
@@ -37,8 +38,13 @@ public partial class BackupWindow : Window
 
     private void OnSelection(object s, System.Windows.Controls.SelectionChangedEventArgs e)
     {
-        ChkMirror.IsEnabled = List.SelectedItem is not null;
-        ChkMirror.IsChecked = (List.SelectedItem as BackupRow)?.Mirror ?? false;
+        _syncing = true;
+        try
+        {
+            ChkMirror.IsEnabled = List.SelectedItem is not null;
+            ChkMirror.IsChecked = (List.SelectedItem as BackupRow)?.Mirror ?? false;
+        }
+        finally { _syncing = false; }
     }
 
     private void OnAdd(object s, RoutedEventArgs e)
@@ -63,8 +69,10 @@ public partial class BackupWindow : Window
 
     private void OnMirror(object s, RoutedEventArgs e)
     {
-        if (SelectedId is not { } id) return;
+        // Click emas, Checked/Unchecked: klaviatura va avtomatlashtirish (UIA Toggle) ham saqlanadi
+        if (_syncing || SelectedId is not { } id) return;
         bool on = ChkMirror.IsChecked == true;
+        if ((List.SelectedItem as BackupRow)?.Mirror == on) return;
         _c.SetBackupJobs(_c.Config.BackupJobs.Select(j => j.Id == id ? j with { MirrorDeletes = on } : j));
         Refresh(id);
     }

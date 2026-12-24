@@ -51,7 +51,7 @@ public partial class MainWindow : Window
         BtnDrive.IsEnabled = BtnSync.IsEnabled = BtnEnc.IsEnabled = s == AppState.Mounted;
         if (s == AppState.Error && _c.KeyRequired) BtnEnc.IsEnabled = true; // kalitni tiklash uchun
         BtnDrive.IsEnabled &= _c.HasDrive;
-        BtnFm.Visibility = BtnQueue.Visibility = BtnVerify.Visibility = BtnTrash.Visibility = BtnSettings.Visibility = s == AppState.Mounted ? Visibility.Visible : Visibility.Collapsed;
+        BtnFm.Visibility = BtnQueue.Visibility = BtnVerify.Visibility = BtnTrash.Visibility = BtnBackup.Visibility = BtnSettings.Visibility = s == AppState.Mounted ? Visibility.Visible : Visibility.Collapsed;
         BtnManagerOnly.Visibility = s == AppState.NeedsWinFsp ? Visibility.Visible : Visibility.Collapsed;
         if (_c.AvailableUpdate is { } up)
         {
@@ -151,6 +151,7 @@ public partial class MainWindow : Window
     private void OnQueue(object sender, RoutedEventArgs e) => OpenUploadQueue();
     private void OnEncryption(object sender, RoutedEventArgs e) => new EncryptionWindow(_c) { Owner = this }.ShowDialog();
     private void OnSettings(object sender, RoutedEventArgs e) => new SettingsWindow(_c) { Owner = this }.ShowDialog();
+    private void OnBackup(object sender, RoutedEventArgs e) => new BackupWindow(_c) { Owner = this }.Show();
     private void OnTrash(object sender, RoutedEventArgs e)
     {
         if (_c.Engine is not { } engine) return;

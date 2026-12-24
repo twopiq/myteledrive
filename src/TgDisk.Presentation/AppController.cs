@@ -242,6 +242,7 @@ public sealed class AppController : ObservableObject
             _engine.FolderChannels = Config.FolderChannels;
             _engine.ImportByCategory = Config.ImportByCategory;
             _engine.SyncChannelFolders = Config.SyncChannelFolders;
+            _backup = new BackupRunner(_engine, _paths.AccountDir(AccountId)) { Log = _log };
             _engine.ThumbnailPrefetch = Config.ThumbnailPrefetch;
             _engine.ChannelTitlePrefix = Config.ControlChannelTitle;
             if (master is not null) _engine.Crypto = new EngineCrypto(master, _vault!.Get(KeyEncryptNew) != "0");
@@ -266,6 +267,7 @@ public sealed class AppController : ObservableObject
             State = AppState.Mounted;
             _engine.StartOutboxInBackground(); // oldingi sessiyadan qolgan yuklashlar: diskni ulashni kutdirmaydi
             StartSyncLoop();
+            RestartBackupWatchers();
         }
         catch (Exception e) when (e is not OperationCanceledException) { Fail(e); }
     }
@@ -436,6 +438,7 @@ public sealed class AppController : ObservableObject
             Message = null;
             await Phase("indeks almashish", () => SyncIndexAsync(ct)).ConfigureAwait(false);
             if (Config.SyncChannelFolders) await Phase("papka kanallari", () => _engine.SyncChannelFoldersAsync(ct)).ConfigureAwait(false); // indeksdan keyin: boshqa qurilmaning bog'lashlari ko'rinadi
+            if (Config.BackupJobs.Length > 0) await Phase("zaxiralash", () => RunBackupsAsync(null, ct)).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException) { Message = LogRedactor.Redact(e.Message); _log("Sinxronlash xatosi: " + Message); }
     }
@@ -493,6 +496,49 @@ public sealed class AppController : ObservableObject
         }
     }
 
+    // ---------------- papkani zaxiralash ----------------
+    private BackupRunner? _backup;
+    private BackupWatcher? _backupWatcher;
+    private readonly SemaphoreSlim _backupGate = new(1, 1);
+    private string? _backupStatus;
+    /// <summary>Oxirgi zaxiralash natijasi (oynada ko'rsatiladi).</summary>
+    public string? BackupStatus { get => _backupStatus; private set => SetProperty(ref _backupStatus, value); }
+
+    /// <summary>Zaxira vazifalarini bajaradi (only — faqat shu vazifa). Bir vaqtda faqat bitta ishga tushadi; xato bitta vazifani to'xtatadi, boshqalarni emas.</summary>
+    public async Task RunBackupsAsync(Guid? only, CancellationToken ct = default)
+    {
+        if (_backup is null || State != AppState.Mounted) return;
+        await _backupGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            foreach (var job in Config.BackupJobs.Where(j => j.Enabled && (only is null || j.Id == only)))
+            {
+                try
+                {
+                    var r = await _backup.RunAsync(job, ct).ConfigureAwait(false);
+                    BackupStatus = Strings.BackupResult(job.Target, r.Copied, r.Unchanged, r.Deleted, r.Skipped);
+                }
+                catch (DirectoryNotFoundException) { BackupStatus = Strings.BackupSourceMissing(job.Source); _log($"Zaxira '{job.Target}': manba papka topilmadi ({job.Source}) — hech narsa o'chirilmadi."); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { BackupStatus = Strings.BackupFailed(job.Target, LogRedactor.Redact(e.Message)); _log($"Zaxira '{job.Target}' xatosi: {LogRedactor.Redact(e.Message)}"); }
+            }
+        }
+        finally { _backupGate.Release(); }
+    }
+
+    /// <summary>Vazifalar ro'yxatini saqlaydi va kuzatuvchilarni yangilaydi.</summary>
+    public void SetBackupJobs(IEnumerable<BackupJob> jobs)
+    {
+        ApplySettings(Config with { BackupJobs = [.. jobs] });
+        RestartBackupWatchers();
+    }
+
+    private void RestartBackupWatchers()
+    {
+        _backupWatcher?.Dispose(); _backupWatcher = null;
+        if (Config.BackupJobs.Length == 0 || State != AppState.Mounted) return;
+        _backupWatcher = new BackupWatcher(Config.BackupJobs, id => _ = RunBackupsAsync(id), TimeSpan.FromSeconds(20));
+    }
+
     /// <summary>Bitta davriy sinxronlash qadami: kutayotgan yuklashlar + indeks almashish. Xatolar log'ga yoziladi.</summary>
     public async Task SyncTickAsync(CancellationToken ct = default)
     {
@@ -505,6 +551,7 @@ public sealed class AppController : ObservableObject
             if (Config.ImportChannelFiles) await Phase("kanal fayllarini import qilish", () => _engine.ImportForeignAsync(ct)).ConfigureAwait(false); // kanalga forward qilingan fayllar
             await Phase("indeks almashish", () => SyncIndexAsync(ct)).ConfigureAwait(false);
             if (Config.SyncChannelFolders) await Phase("papka kanallari", () => _engine.SyncChannelFoldersAsync(ct)).ConfigureAwait(false); // indeksdan keyin: boshqa qurilmaning bog'lashlari ko'rinadi
+            if (Config.BackupJobs.Length > 0) await Phase("zaxiralash", () => RunBackupsAsync(null, ct)).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException) { _log("Davriy sinxronlash xatosi: " + LogRedactor.Redact(e.Message)); }
     }
@@ -587,6 +634,7 @@ public sealed class AppController : ObservableObject
         State = AppState.Stopping;
         try
         {
+            _backupWatcher?.Dispose(); _backupWatcher = null;
             if (_syncLoop is not null) { _syncLoop.Cancel(); try { await (_syncLoopTask ?? Task.CompletedTask).ConfigureAwait(false); } catch (OperationCanceledException) { } }
             // Muloyim to'xtatish: kichik fayllar yuklanib ulgurishi uchun qisqa muhlat; katta yuklash tugamasa BEKOR qilinadi
             // (fayl staging/outbox'da qoladi va keyingi ishga tushirishda davom etadi) — dastur hech qachon yuklash tugashini kutib qotib qolmaydi.

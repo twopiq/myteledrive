@@ -26,6 +26,7 @@
             <Button x:Name="BtnQueue" Content="{x:Static p:Strings.UqOpen}" Click="OnQueue" Visibility="Collapsed"/>
             <Button x:Name="BtnEnc" Content="{x:Static p:Strings.BtnEncryption}" Click="OnEncryption"/>
             <Button x:Name="BtnSettings" Content="{x:Static p:Strings.SetBtn}" Click="OnSettings" Visibility="Collapsed"/>
+            <Button x:Name="BtnBackup" Content="{x:Static p:Strings.BackupBtn}" Click="OnBackup" Visibility="Collapsed"/>
             <Button x:Name="BtnTrash" Content="{x:Static p:Strings.TrashBtn}" Click="OnTrash" Visibility="Collapsed"/>
             <Button x:Name="BtnVerify" Content="{x:Static p:Strings.VerifyBtn}" Click="OnVerify" Visibility="Collapsed"/>
             <Button x:Name="BtnFm" Content="{x:Static p:Strings.FmOpen}" Click="OnFileManager" Visibility="Collapsed"/>

@@ -801,13 +801,40 @@ public sealed class DriveEngine : IAsyncDisposable
             st.Gate.Wait(ct);
             try
             {
-                st.Fs.Flush(true);
-                if (_meta.Get(nodeId)?.Current is null) _meta.SetLocalSize(nodeId, st.Fs.Length); // hali Telegram'da yo'q: qayta ishga tushgandan keyin ham hajmi ko'rinsin
+                // yuklash shu orada tugab staging yopilgan bo'lishi mumkin (poyga): u holda yozilgan ma'lumot allaqachon yuklangan
+                if (!st.Closed)
+                {
+                    st.Fs.Flush(true);
+                    if (_meta.Get(nodeId)?.Current is null) _meta.SetLocalSize(nodeId, st.Fs.Length); // hali Telegram'da yo'q: qayta ishga tushgandan keyin ham hajmi ko'rinsin
+                }
             }
+            catch (ObjectDisposedException) { }
             finally { st.Gate.Release(); }
             _outbox.Add(nodeId);
         }
         await RunOutboxAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Faylni diskka yozib navbatga qo'yadi, lekin yuklash tugashini KUTMAYDI (zaxiralash ko'p faylni ketma-ket qo'yadi).</summary>
+    public void QueueUpload(Guid nodeId)
+    {
+        if (_staging.TryGetValue(nodeId, out var st) && st.Dirty)
+        {
+            if (IsExcluded(_meta.Get(nodeId)?.Name ?? "")) return;
+            st.Gate.Wait();
+            try
+            {
+                if (!st.Closed)
+                {
+                    st.Fs.Flush(true);
+                    if (_meta.Get(nodeId)?.Current is null) _meta.SetLocalSize(nodeId, st.Fs.Length);
+                }
+            }
+            catch (ObjectDisposedException) { }
+            finally { st.Gate.Release(); }
+            _outbox.Add(nodeId);
+            KickOutbox();
+        }
     }
 
     /// <summary>

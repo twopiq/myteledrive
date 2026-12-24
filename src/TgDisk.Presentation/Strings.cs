@@ -150,6 +150,22 @@ public static class Strings
     public static string SetRestartNote => T("Saqlandi. Tezlik cheklovi darhol ishlaydi; qolgan o'zgarishlar dasturni qayta ishga tushirgandan keyin kuchga kiradi.",
         "Saved. Speed limits apply immediately; other changes take effect after restarting the app.",
         "Сохранено. Ограничения скорости действуют сразу; остальные изменения — после перезапуска приложения.");
+    public static string BackupBtn => T("Zaxiralash", "Backup", "Резервное копирование");
+    public static string BackupTitle => T("Papkani avtomatik zaxiralash", "Automatic folder backup", "Автоматическое копирование папок");
+    public static string BackupHint => T("Tanlangan Windows papkasi T:\\Backup\\... ga bir tomonlama nusxalanadi (manba o'zgarmaydi). O'zgarishlar kuzatiladi va sinxronlashda yangilanadi.", "The chosen Windows folder is copied one-way to T:\\Backup\\... (the source is never changed). Changes are watched and updated on sync.", "Выбранная папка Windows копируется в T:\\Backup\\... в одну сторону (источник не меняется). Изменения отслеживаются и обновляются при синхронизации.");
+    public static string BackupAdd => T("Papka qo'shish…", "Add folder…", "Добавить папку…");
+    public static string BackupRemove => T("Olib tashlash", "Remove", "Удалить");
+    public static string BackupRunNow => T("Hozir zaxiralash", "Back up now", "Копировать сейчас");
+    public static string BackupMirror => T("O'chirishni aks ettirish (manbadan o'chgan fayllar savatga)", "Mirror deletions (files removed from the source go to the trash)", "Зеркалировать удаления (удалённые в источнике файлы уходят в корзину)");
+    public static string BackupColSource => T("Manba papka", "Source folder", "Папка-источник");
+    public static string BackupColTarget => T("Diskdagi nomi", "Name on disk", "Имя на диске");
+    public static string BackupColMirror => T("O'chirishni aks ettirish", "Mirror deletions", "Зеркалировать удаления");
+    public static string BackupNone => T("Zaxira vazifasi yo'q.", "No backup jobs.", "Задач копирования нет.");
+    public static string BackupResult(string name, int copied, int same, int deleted, int skipped) =>
+        T($"'{name}': nusxalandi {copied}, o'zgarmagan {same}, savatga {deleted}, o'tkazildi {skipped}.", $"'{name}': copied {copied}, unchanged {same}, to trash {deleted}, skipped {skipped}.", $"«{name}»: скопировано {copied}, без изменений {same}, в корзину {deleted}, пропущено {skipped}.");
+    public static string BackupSourceMissing(string path) => T($"Manba papka topilmadi: {path}. Hech narsa o'chirilmadi.", $"Source folder not found: {path}. Nothing was deleted.", $"Папка-источник не найдена: {path}. Ничего не удалено.");
+    public static string BackupFailed(string name, string error) => T($"'{name}' zaxirasi xato: {error}", $"Backup '{name}' failed: {error}", $"Ошибка копирования «{name}»: {error}");
+    public static string BackupConfirmRemove => T("Vazifa olib tashlansinmi? Diskdagi zaxira nusxalar o'chirilmaydi.", "Remove the job? Backup copies already on the disk are kept.", "Удалить задачу? Уже сохранённые копии на диске останутся.");
     public static string TrashBtn => T("Savat", "Trash", "Корзина");
     public static string TrashTitle => T("Savat", "Trash", "Корзина");
     public static string TrashEmpty => T("Savat bo'sh.", "Trash is empty.", "Корзина пуста.");

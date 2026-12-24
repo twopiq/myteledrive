@@ -19,6 +19,8 @@ public sealed record AppConfig
     public bool ImportChannelFiles { get; init; } = true;
     /// <summary>Import qilingan fayllar "Telegram" ichida turi bo'yicha papkalarga (Rasmlar, Videolar, ...) ajratilsin.</summary>
     public bool ImportByCategory { get; init; } = true;
+    /// <summary>Papkani avtomatik zaxiralash vazifalari (Windows papkasi → T:\Backup\Nom, bir tomonlama).</summary>
+    public TgDisk.Engine.BackupJob[] BackupJobs { get; init; } = [];
     /// <summary>"TgDisk · Nom" nomli o'z kanallari avtomatik papka bo'lsin; papka/kanal nomi ikki tomonga o'zgarsin; kanalga tashlangan fayllar ko'rinsin.</summary>
     public bool SyncChannelFolders { get; init; } = true;
     /// <summary>Papka ochilganda rasm/video/PDF/dastur fayllari boshi fonda oldindan yuklansin (ikonka va eskizlar tezroq chiqadi).</summary>
@@ -83,6 +85,7 @@ public sealed record AppConfig
         FlushDelaySeconds = Math.Clamp(FlushDelaySeconds, 0, 3600),
         TotalSizeGiB = Math.Clamp(TotalSizeGiB, 1, 1 << 20),
         DailySyncTime = SyncSchedule.Normalize(DailySyncTime),
+        BackupJobs = BackupJobsNormalizer.Normalize(BackupJobs),
         SyncIntervalSeconds = SyncIntervalSeconds <= 0 ? 0 : Math.Clamp(SyncIntervalSeconds, 15, 86400),
         ControlChannelTitle = string.IsNullOrWhiteSpace(ControlChannelTitle) ? "TgDisk" : ControlChannelTitle.Trim(),
         MountMode = MountMode is "winfsp" or "webdav" or "manager" or "cloud" ? MountMode : "auto",

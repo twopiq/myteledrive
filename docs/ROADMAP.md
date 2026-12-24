@@ -41,7 +41,7 @@ Holat: 1, 2, 3 real testdan o'tdi (0.1.14); 4 KODDA TAYYOR (0.1.16, real testda)
 - Reja: sodda, bitta oyna: yoqish (parol + tiklash kalitini ko'rsatish va tasdiqlatish), o'chirish, kalit tiklash. Bosqich 0–3 barqaror bo'lgach: shifrlangan fayllar bilan davom ettirish va savat/versiya o'zaro ta'siri alohida testlanadi.
 
 ## Bosqich 5 — Zaxiralash va ulashish
-1. **Papkani avtomatik zaxiralash** (bir tomonlama: Windows papkasi → `T:\Backup\...`): `FileSystemWatcher` + dastlabki skan, chiqarish shablonlari, o'chirishni aks ettirish — ixtiyoriy va savat bilan himoyalangan (Bosqich 2 shart).
+1. ✅ (KODDA TAYYOR, 0.1.17, real testda) **Papkani avtomatik zaxiralash** (bir tomonlama: Windows papkasi → `T:\Backup\...`): `FileSystemWatcher` + dastlabki skan, chiqarish shablonlari, o'chirishni aks ettirish — ixtiyoriy va savat bilan himoyalangan (Bosqich 2 shart).
 2. **Ulashish havolasi**: Telegram'ning o'z imkoniyatlari bilan cheklangan; xavfsizlik va foydalanish shartlari (ToS) oldin ko'rib chiqiladi. Shifrlangan fayllar uchun mumkin emas.
 
 ## Bosqich 6 — Tarqatish

@@ -8,6 +8,7 @@ public sealed record ShareRow(string Token, string Name, string Url, string Unti
 /// <summary>Tanlangan fayl uchun ulashish havolasi: muddat va yuklashlar sonini tanlab yaratish, nusxalash, bekor qilish.</summary>
 public partial class ShareWindow : Window
 {
+    private readonly System.Windows.Threading.DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly ShareService _s; private readonly FileItem _file;
 
     public ShareWindow(ShareService s, FileItem file)
@@ -15,6 +16,8 @@ public partial class ShareWindow : Window
         InitializeComponent();
         _s = s; _file = file; FileText.Text = file.Name; HoursBox.Text = "24"; MaxBox.Text = "0";
         Refresh();
+        _timer.Tick += (_, _) => { var sel = (List.SelectedItem as ShareRow)?.Token; var keep = StatusText.Text; Refresh(); StatusText.Text = keep; if (sel is not null) List.SelectedItem = (List.ItemsSource as IEnumerable<ShareRow>)?.FirstOrDefault(x => x.Token == sel); };
+        _timer.Start(); Closed += (_, _) => _timer.Stop();
         if (!_s.ServerOn) StatusText.Text = Strings.ShareServerOff;
         else if (!_s.Lan) StatusText.Text = Strings.ShareLocalOnly;
     }

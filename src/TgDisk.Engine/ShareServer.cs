@@ -48,10 +48,12 @@ public sealed class ShareServer : IAsyncDisposable
     public string UrlFor(ShareLink link) => $"http://{(LanActive ? LanAddress() ?? "127.0.0.1" : "127.0.0.1")}:{Port}/s/{link.Token}";
 
     public static string? LanAddress() =>
+        // Standart shlyuzi (gateway) bor adapter afzal: virtual adapterlar (WSL, Hyper-V, VPN-sizlar) odatda shlyuzsiz bo'ladi
         NetworkInterface.GetAllNetworkInterfaces()
             .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+            .OrderByDescending(n => n.GetIPProperties().GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any)))
             .SelectMany(n => n.GetIPProperties().UnicastAddresses)
-            .Select(a => a.Address).FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a))?.ToString();
+            .Select(a => a.Address).FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a) && !a.ToString().StartsWith("169.254."))?.ToString();
 
     private async Task AcceptLoop(CancellationToken ct)
     {

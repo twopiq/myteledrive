@@ -190,6 +190,12 @@ public sealed class MetadataStore : IDisposable
         }
     }
 
+    /// <summary>O'z kanaliga bog'langan (o'chirilmagan) papkalar.</summary>
+    public IReadOnlyList<Node> ChannelFolders()
+    {
+        lock (_gate) return _nodes.Values.Where(n => !n.Deleted && n.Kind == NodeKind.Folder && n.ChannelId is not null && n.ChannelTitle is not null).ToList();
+    }
+
     /// <summary>Berilgan kanal ID'sini ishlatadigan papka (kanalni qayta ochish uchun).</summary>
     public Node? FindByChannel(long channelId)
     {

@@ -143,6 +143,7 @@ public static class Strings
     public static string SetSync => T("Sinxronlash oralig'i, soniya (0 — o'chiq)", "Sync interval, seconds (0 = off)", "Интервал синхронизации, сек (0 — выкл.)");
     public static string SetDaily => T("Har kuni sinxronlash vaqti (SS:DD, bo'sh — o'chiq)", "Daily sync time (HH:MM, empty = off)", "Ежедневная синхронизация в (ЧЧ:ММ, пусто — выкл.)");
     public static string SetImportCat => T("Telegramdan import qilingan fayllarni turi bo'yicha papkalarga ajratish", "Sort imported Telegram files into folders by type", "Раскладывать импортированные файлы Telegram по папкам по типу");
+    public static string SetChanFolders => T("Telegram kanallari ⇄ papkalar (\"TgDisk · Nom\" kanali papka bo'ladi, nomlar ikki tomonga o'zgaradi)", "Telegram channels ⇄ folders (a \"TgDisk · Name\" channel becomes a folder, renames sync both ways)", "Каналы Telegram ⇄ папки (канал «TgDisk · Имя» становится папкой, переименование в обе стороны)");
     public static string SetPrefetch => T("Papka ochilganda ikonka/eskizlarni oldindan yuklash", "Prefetch icons/thumbnails when a folder opens", "Предзагружать значки и миниатюры при открытии папки");
     public static string SetSave => T("Saqlash", "Save", "Сохранить");
     public static string SetCancel => T("Bekor qilish", "Cancel", "Отмена");

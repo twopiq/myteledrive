@@ -84,6 +84,75 @@ public sealed class DriveEngine : IAsyncDisposable
     /// <summary>Ixtiyoriy tashxis logi (masalan, har bir chunk yuklash tezligi).</summary>
     public Action<string>? Log { get; set; }
 
+    /// <summary>
+    /// Papka ⇄ shaxsiy kanal ikki tomonlama: "{prefiks} · Nom" nomli o'z kanallari (masalan telefonda yaratilgan) avtomatik papka bo'ladi,
+    /// papka/kanal nomi o'zgarsa ikkinchisi ham o'zgaradi, kanalga tashlangan begona fayllar papkada ko'rinadi.
+    /// Kanal HECH QACHON yaratilmaydi/o'chirilmaydi (kanal soni limiti uchun); o'chirilgan papka qayta tiklanmaydi.
+    /// </summary>
+    public bool SyncChannelFolders { get; set; }
+    private readonly ConcurrentDictionary<long, int> _folderScanned = new();
+    private static Guid ChannelFolderId(long channelId) =>
+        new(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes($"tgdisk-chanfolder:{channelId}")));
+    private string TitlePrefix => ChannelTitlePrefix + " · ";
+
+    /// <summary>Qaytadi: o'zgarishlar soni (yangi papka, nom o'zgarishi, import qilingan fayl).</summary>
+    public async Task<int> SyncChannelFoldersAsync(CancellationToken ct = default)
+    {
+        if (!SyncChannelFolders) return 0;
+        var own = await _policy.ExecuteAsync(() => _tg.ListOwnChannelsAsync(ct), ct).ConfigureAwait(false);
+        int changes = 0;
+        foreach (var ch in own)
+        {
+            if (ch.Id == _channel.Id) continue;
+            var bound = _meta.FindByChannel(ch.Id);
+            if (bound is null)
+            {
+                if (!ch.Title.StartsWith(TitlePrefix, StringComparison.Ordinal)) continue;
+                var name = SanitizeName(ch.Title[TitlePrefix.Length..]);
+                var id = ChannelFolderId(ch.Id);
+                if (name is null || _meta.ExistsIncludingDeleted(id)) continue; // foydalanuvchi papkani o'chirgan bo'lsa qayta tiklanmaydi
+                var f = _meta.EnsureFolderWithId(id, Node.RootId, name);
+                _meta.SetChannel(f.Id, ch.Id, ch.Title);
+                _channels[ch.Id] = ch; changes++;
+                Log?.Invoke($"Telegram kanali papka bo'ldi: '{ch.Title}' → \\{f.Name}.");
+                continue;
+            }
+            _channels[ch.Id] = ch;
+            if (ch.Title != bound.ChannelTitle) // Telegram tomonida nom o'zgargan
+            {
+                if (ch.Title.StartsWith(TitlePrefix, StringComparison.Ordinal) && SanitizeName(ch.Title[TitlePrefix.Length..]) is { } nn && nn != bound.Name)
+                {
+                    try { _meta.Rename(bound.Id, bound.ParentId, nn); Log?.Invoke($"Kanal nomi o'zgargan: papka '{bound.Name}' → '{nn}'."); }
+                    catch (Exception e) when (e is IOException or InvalidOperationException) { Log?.Invoke($"Papkani qayta nomlab bo'lmadi ('{nn}'): {e.Message}"); continue; }
+                }
+                _meta.SetChannel(bound.Id, ch.Id, ch.Title); changes++;
+            }
+        }
+        changes += await ImportFolderChannelsAsync(ct).ConfigureAwait(false);
+        return changes;
+    }
+
+    private async Task<int> ImportFolderChannelsAsync(CancellationToken ct)
+    {
+        int added = 0;
+        foreach (var f in _meta.ChannelFolders())
+        {
+            if (!_channels.TryGetValue(f.ChannelId!.Value, out var ch)) continue;
+            await foreach (var m in _tg.ReadHistoryAsync(ch, _folderScanned.GetValueOrDefault(ch.Id), ct).ConfigureAwait(false))
+            {
+                _folderScanned[ch.Id] = Math.Max(_folderScanned.GetValueOrDefault(ch.Id), m.Id);
+                if (m.Document is not { } d || d.Size <= 0 || IsOwnCaption(m.Caption)) continue;
+                var id = ImportId(d.Channel.Id, m.Id);
+                if (_meta.ExistsIncludingDeleted(id)) continue;
+                string name = SanitizeName(m.FileName) ?? $"telegram_{m.Id}";
+                var chunk = new Chunk(0, 0, d.Size, d.Channel.Id, m.Id, d.DocumentId, d.AccessHash, d.FileReference, d.DcId, d.PhotoSize);
+                if (_meta.ImportFile(id, f.Id, name, d.Size, m.Date, new FileVersion(1, "", false, null, [chunk])) is not null) added++;
+            }
+        }
+        if (added > 0) Log?.Invoke($"Papka kanallaridan {added} ta fayl diskka qo'shildi.");
+        return added;
+    }
+
     /// <summary>Import qilingan fayllar "Telegram" ichida turi bo'yicha papkalarga (Rasmlar, Videolar, ...) joylansin.</summary>
     public bool ImportByCategory { get; set; }
 
@@ -303,6 +372,8 @@ public sealed class DriveEngine : IAsyncDisposable
         var n = _meta.Resolve(from) ?? throw new FileNotFoundException(from);
         var (parent, name) = SplitParent(to);
         var renamed = _meta.Rename(n.Id, parent.Id, name);
+        if (SyncChannelFolders && n.Kind == NodeKind.Folder && n.ChannelId is { } chId && n.ChannelTitle is not null && parent.Id == Node.RootId && name != n.Name)
+            _background.Add(RenameChannelBackgroundAsync(n.Id, chId, $"{TitlePrefix}{name}"));
         // Office kabi dasturlar avval vaqtinchalik nom bilan yozib, keyin haqiqiy nomga o'zgartiradi: endi yuklanishi kerak
         bool localOnly = _staging.TryGetValue(n.Id, out var st) ? st.Dirty : n.Current is null && File.Exists(StagingPath(n.Id)); // qayta ishga tushgandan keyin ham
         if (IsExcluded(n.Name) && !IsExcluded(name) && localOnly)
@@ -549,6 +620,21 @@ public sealed class DriveEngine : IAsyncDisposable
                 _background.Add(t.ContinueWith(_ => { }, TaskScheduler.Default)); // xatolar e'tiborsiz
             }
         }
+    }
+
+    private async Task RenameChannelBackgroundAsync(Guid folderId, long channelId, string title)
+    {
+        if (title.Length > 128) title = title[..128];
+        try
+        {
+            var ch = await ResolveChannelAsync(channelId).ConfigureAwait(false);
+            var renamed = await _policy.ExecuteAsync(() => _tg.RenameChannelAsync(ch, title, CancellationToken.None), CancellationToken.None).ConfigureAwait(false);
+            _channels[channelId] = renamed;
+            if (_meta.Get(folderId) is not null) _meta.SetChannel(folderId, channelId, title);
+            Log?.Invoke($"Papka nomi o'zgargani uchun Telegram kanali qayta nomlandi: '{title}'.");
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        { Log?.Invoke("Kanalni qayta nomlab bo'lmadi (keyingi safar uriniladi): " + e.Message); }
     }
 
     /// <summary>Papka ochilganda rasm/video/PDF/dastur fayllarining BOSHI (1 blok) fonda keshga olinadi — Explorer ikonka/eskizlari tez chiqadi.</summary>

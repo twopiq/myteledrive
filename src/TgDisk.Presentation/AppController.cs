@@ -120,7 +120,7 @@ public sealed class AppController : ObservableObject
         return n.ChunkSizeMiB != old.ChunkSizeMiB || n.ParallelTransfers != old.ParallelTransfers || n.CacheMaxGiB != old.CacheMaxGiB
             || n.RetainedCacheMaxGiB != old.RetainedCacheMaxGiB || n.TrashRetentionDays != old.TrashRetentionDays
             || n.KeepVersions != old.KeepVersions || n.SyncIntervalSeconds != old.SyncIntervalSeconds
-            || n.DailySyncTime != old.DailySyncTime || n.ImportByCategory != old.ImportByCategory || n.ThumbnailPrefetch != old.ThumbnailPrefetch;
+            || n.DailySyncTime != old.DailySyncTime || n.ImportByCategory != old.ImportByCategory || n.SyncChannelFolders != old.SyncChannelFolders || n.ThumbnailPrefetch != old.ThumbnailPrefetch;
     }
 
     private AppState _state = AppState.Starting;
@@ -241,6 +241,7 @@ public sealed class AppController : ObservableObject
             _engine.Exclude = new ExcludeMatcher(Config.ExcludePatterns);
             _engine.FolderChannels = Config.FolderChannels;
             _engine.ImportByCategory = Config.ImportByCategory;
+            _engine.SyncChannelFolders = Config.SyncChannelFolders;
             _engine.ThumbnailPrefetch = Config.ThumbnailPrefetch;
             _engine.ChannelTitlePrefix = Config.ControlChannelTitle;
             if (master is not null) _engine.Crypto = new EngineCrypto(master, _vault!.Get(KeyEncryptNew) != "0");
@@ -434,6 +435,7 @@ public sealed class AppController : ObservableObject
             if (Config.ImportChannelFiles) await Phase("kanal fayllarini import qilish", () => _engine.ImportForeignAsync(ct)).ConfigureAwait(false);
             Message = null;
             await Phase("indeks almashish", () => SyncIndexAsync(ct)).ConfigureAwait(false);
+            if (Config.SyncChannelFolders) await Phase("papka kanallari", () => _engine.SyncChannelFoldersAsync(ct)).ConfigureAwait(false); // indeksdan keyin: boshqa qurilmaning bog'lashlari ko'rinadi
         }
         catch (Exception e) when (e is not OperationCanceledException) { Message = LogRedactor.Redact(e.Message); _log("Sinxronlash xatosi: " + Message); }
     }
@@ -502,6 +504,7 @@ public sealed class AppController : ObservableObject
             if (Config.RemoveDeletedFromTelegram) await Phase("Telegram'da o'chirilganlarni tekshirish", () => _engine.RemoveVanishedAsync(ct)).ConfigureAwait(false); // Telegram'da o'chirilganlar diskdan ham ketadi
             if (Config.ImportChannelFiles) await Phase("kanal fayllarini import qilish", () => _engine.ImportForeignAsync(ct)).ConfigureAwait(false); // kanalga forward qilingan fayllar
             await Phase("indeks almashish", () => SyncIndexAsync(ct)).ConfigureAwait(false);
+            if (Config.SyncChannelFolders) await Phase("papka kanallari", () => _engine.SyncChannelFoldersAsync(ct)).ConfigureAwait(false); // indeksdan keyin: boshqa qurilmaning bog'lashlari ko'rinadi
         }
         catch (Exception e) when (e is not OperationCanceledException) { _log("Davriy sinxronlash xatosi: " + LogRedactor.Redact(e.Message)); }
     }

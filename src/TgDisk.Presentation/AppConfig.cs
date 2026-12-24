@@ -19,6 +19,8 @@ public sealed record AppConfig
     public bool ImportChannelFiles { get; init; } = true;
     /// <summary>Import qilingan fayllar "Telegram" ichida turi bo'yicha papkalarga (Rasmlar, Videolar, ...) ajratilsin.</summary>
     public bool ImportByCategory { get; init; } = true;
+    /// <summary>"TgDisk · Nom" nomli o'z kanallari avtomatik papka bo'lsin; papka/kanal nomi ikki tomonga o'zgarsin; kanalga tashlangan fayllar ko'rinsin.</summary>
+    public bool SyncChannelFolders { get; init; } = true;
     /// <summary>Papka ochilganda rasm/video/PDF/dastur fayllari boshi fonda oldindan yuklansin (ikonka va eskizlar tezroq chiqadi).</summary>
     public bool ThumbnailPrefetch { get; init; } = true;
     /// <summary>Har kuni shu vaqtda ("HH:mm") qo'shimcha sinxronlash; bo'sh — o'chiq.</summary>

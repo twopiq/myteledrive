@@ -137,6 +137,31 @@ public sealed class WTelegramGateway : ITelegramGateway
             catch (RpcException e) { throw Map(e); }
         }, ct).ConfigureAwait(false);
 
+    public async Task<IReadOnlyList<ChannelRef>> ListOwnChannelsAsync(CancellationToken ct) =>
+        await _policy.ExecuteAsync(async () =>
+        {
+            try
+            {
+                var chats = await _client.Messages_GetAllChats().ConfigureAwait(false);
+                var own = chats.chats.Values.OfType<Channel>().Where(c => c.IsChannel && c.flags.HasFlag(Channel.Flags.creator)).ToList();
+                foreach (var c in own) _channelCache[c.id] = c;
+                return (IReadOnlyList<ChannelRef>)own.Select(c => new ChannelRef(c.id, c.access_hash, c.title)).ToList();
+            }
+            catch (RpcException e) { throw Map(e); }
+        }, ct).ConfigureAwait(false);
+
+    public async Task<ChannelRef> RenameChannelAsync(ChannelRef channel, string newTitle, CancellationToken ct) =>
+        await _policy.ExecuteAsync(async () =>
+        {
+            try
+            {
+                await _client.Channels_EditTitle(new InputChannel(channel.Id, channel.AccessHash), newTitle).ConfigureAwait(false);
+                return channel with { Title = newTitle };
+            }
+            catch (RpcException e) when (e.Message == "CHAT_NOT_MODIFIED") { return channel with { Title = newTitle }; }
+            catch (RpcException e) { throw Map(e); }
+        }, ct).ConfigureAwait(false);
+
     /// <summary>
     /// DIQQAT: bu yerda qayta urinish YO'Q. WTelegramClient yuklashdan keyin (xato bo'lsa ham) oqimni yopadi, shuning uchun
     /// bir xil <paramref name="data"/> bilan qayta urinish "Cannot access a closed Stream" beradi. Vaqtinchalik xato va FLOOD_WAIT

@@ -35,6 +35,10 @@ public interface ITelegramGateway : IAsyncDisposable
 
     /// <summary>Shu nomli shaxsiy kanalni topadi yoki yaratadi.</summary>
     Task<ChannelRef> EnsureChannelAsync(string title, CancellationToken ct);
+    /// <summary>Foydalanuvchi o'zi egasi bo'lgan barcha broadcast kanallar (yaratmaydi).</summary>
+    Task<IReadOnlyList<ChannelRef>> ListOwnChannelsAsync(CancellationToken ct);
+    /// <summary>Kanal nomini o'zgartiradi (Telegram'da ham o'zgaradi). Yangi ChannelRef qaytadi.</summary>
+    Task<ChannelRef> RenameChannelAsync(ChannelRef channel, string newTitle, CancellationToken ct);
 
     /// <param name="length">Noma'lum bo'lsa null (oqimli yuklash).</param>
     Task<UploadedDoc> UploadStreamAsync(ChannelRef channel, Stream data, long? length, string fileName,

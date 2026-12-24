@@ -91,6 +91,27 @@ public sealed class FakeTelegramGateway : ITelegramGateway
 
     private void RequireLogin() { if (_auth != AuthState.LoggedIn) throw new InvalidOperationException("AUTH_KEY_UNREGISTERED"); }
 
+    public Task<IReadOnlyList<ChannelRef>> ListOwnChannelsAsync(CancellationToken ct)
+    {
+        RequireLogin(); Inject();
+        lock (_gate) return Task.FromResult<IReadOnlyList<ChannelRef>>(_channels.Values.ToList());
+    }
+
+    public Task<ChannelRef> RenameChannelAsync(ChannelRef channel, string newTitle, CancellationToken ct)
+    {
+        RequireLogin(); Inject();
+        lock (_gate)
+        {
+            var key = _channels.First(kv => kv.Value.Id == channel.Id).Key;
+            var renamed = channel with { Title = newTitle };
+            _channels.Remove(key); _channels[newTitle] = renamed;
+            return Task.FromResult(renamed);
+        }
+    }
+
+    /// <summary>Test: telefonda yaratilgan kanalni taqlid qiladi (shu nomli kanal Telegram'da allaqachon bor).</summary>
+    public ChannelRef AddChannelExternally(string title) => EnsureChannelAsync(title, default).GetAwaiter().GetResult();
+
     public Task<ChannelRef> EnsureChannelAsync(string title, CancellationToken ct)
     {
         RequireLogin(); Inject();

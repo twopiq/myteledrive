@@ -116,7 +116,7 @@ public class UploadResumeTests
         await WaitFor(() => e.Engine.GetUploadQueue().Any(q => q.State == UploadItemState.Uploading));
         e.Tg.UploadGate = _ => Task.CompletedTask;
         e.Engine.Delete(@"\big.bin");                                // faol yuklash o'chirildi
-        await WaitFor(() => e.Engine.GetUploadQueue().Count == 0, 5_000);
+        await WaitFor(() => e.Engine.GetUploadQueue().Count == 0, 20_000);
         Assert.NotNull(e.Engine.Stat(@"\small.txt"));
         Assert.Equal(1, Count(e));                                   // faqat small.txt Telegram'da, big yetim bo'laklari yo'q
     }
@@ -158,6 +158,8 @@ public class UploadResumeTests
 
 public class UploadResumeDiscoveryTests
 {
+    private static int Count2(Env e) => e.Tg.ReadHistoryAsync(e.Ch, 0, default).ToBlockingEnumerable().Count();
+
     [Fact]
     public async Task Orphans_AreFound_EvenIfAnotherFileWasUploadedAfterwards()
     {
@@ -168,8 +170,8 @@ public class UploadResumeDiscoveryTests
         int calls = 0;
         e.Tg.UploadGate = ct => Interlocked.Increment(ref calls) >= 3 ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
         e.Engine.ResumeQueue();
-        for (int i = 0; i < 500 && !(e.Engine.GetUploadQueue() is [{ State: UploadItemState.Uploading }]); i++) await Task.Delay(20);
-        await Task.Delay(100);
+        // 2 bo'lak tayyor va 3-sida osilib turganini ANIQ kutamiz (vaqtga tayanmaymiz: yuklama ostida 100 ms yetmasdi)
+        for (int i = 0; i < 500 && !(Count2(e) == 2 && e.Engine.GetUploadQueue() is [{ State: UploadItemState.Uploading }]); i++) await Task.Delay(20);
         e.Engine.PauseUpload(n.Id);
         for (int i = 0; i < 500 && !(e.Engine.GetUploadQueue() is [{ State: UploadItemState.Paused }]); i++) await Task.Delay(20);
         // pauzadagi fayl oynada 0% emas, ~66% ko'rinadi

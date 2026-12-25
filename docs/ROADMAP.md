@@ -46,6 +46,7 @@ Holat: 1, 2, 3 real testdan o'tdi (0.1.14); 4 KODDA TAYYOR (0.1.16, real testda)
 
 ## Bosqich 6 — Tarqatish
 - Release (`v*` tegi; hozir sessiya proksisi teg yaratishni rad etadi → foydalanuvchi o'zi yaratadi), yangilash o'rnatuvchisini (bosqich 20) Windows'da sinash.
+- ✅ (kodda) O'rnatuvchi `TgDisk-Setup-X.exe` (Inno Setup, WinFsp ichida, `docs/INSTALLER.md`) — Windows'da sinash kerak (T25).
 - Kod imzosi sertifikati (`docs/SIGNING.md`) → bosqich 21 (imzoli avto-yangilash).
 
 ## Nimaga aynan shu tartib

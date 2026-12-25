@@ -902,7 +902,8 @@ public sealed class DriveEngine : IAsyncDisposable
                     _outbox.Remove(id);
                     RetainOrDropStaging(id);
                 }
-                catch (OperationCanceledException) when (itemCts.IsCancellationRequested && !ct.IsCancellationRequested)
+                // bekor qilish bilan bir vaqtda o'chirish staging faylini yopib qo'yishi mumkin: o'qish ObjectDisposed/IO xatosi bersa ham bu "boshqarilgan to'xtatish", navbat sikli o'lmasligi kerak
+                catch (Exception e) when ((e is OperationCanceledException || (e is ObjectDisposedException or IOException && _meta.Get(id) is null)) && itemCts.IsCancellationRequested && !ct.IsCancellationRequested)
                 {
                     controlled = true; // foydalanuvchi to'xtatdi/bekor qildi (UploadAsync yarim yuklangan bo'laklarni o'zi tozalagan)
                     Log?.Invoke($"Yuklash to'xtatildi: {node.Name}");

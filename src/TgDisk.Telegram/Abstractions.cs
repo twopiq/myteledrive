@@ -9,7 +9,9 @@ public sealed record ChannelRef(long Id, long AccessHash, string Title);
 
 /// <summary>Hujjatni o'qish uchun kerakli ma'lumot. MessageId/Channel — file_reference eskirganda xabarni qayta olish uchun.</summary>
 public sealed record DocLocation(long DocumentId, long AccessHash, byte[] FileReference, int DcId, long Size,
-    ChannelRef Channel, int MessageId);
+    ChannelRef Channel, int MessageId,
+    /// <summary>null — hujjat; berilsa — rasm (InputPhotoFileLocation) va uning o'lcham turi.</summary>
+    string? PhotoSize = null);
 
 public sealed record UploadedDoc(ChannelRef Channel, int MessageId, DocLocation Location, long Size);
 
@@ -33,6 +35,10 @@ public interface ITelegramGateway : IAsyncDisposable
 
     /// <summary>Shu nomli shaxsiy kanalni topadi yoki yaratadi.</summary>
     Task<ChannelRef> EnsureChannelAsync(string title, CancellationToken ct);
+    /// <summary>Foydalanuvchi o'zi egasi bo'lgan barcha broadcast kanallar (yaratmaydi).</summary>
+    Task<IReadOnlyList<ChannelRef>> ListOwnChannelsAsync(CancellationToken ct);
+    /// <summary>Kanal nomini o'zgartiradi (Telegram'da ham o'zgaradi). Yangi ChannelRef qaytadi.</summary>
+    Task<ChannelRef> RenameChannelAsync(ChannelRef channel, string newTitle, CancellationToken ct);
 
     /// <param name="length">Noma'lum bo'lsa null (oqimli yuklash).</param>
     Task<UploadedDoc> UploadStreamAsync(ChannelRef channel, Stream data, long? length, string fileName,

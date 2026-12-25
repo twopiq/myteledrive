@@ -19,7 +19,7 @@ public sealed class WTelegramGateway : ITelegramGateway
     private User? _me;
     private string? _phone;
 
-    public WTelegramGateway(TelegramCredentials creds, Stream sessionStore, FloodPolicy? policy = null, int parallelTransfers = 8)
+    public WTelegramGateway(TelegramCredentials creds, Stream sessionStore, FloodPolicy? policy = null, int parallelTransfers = 10)
     {
         _policy = policy ?? new FloodPolicy();
         _client = new Client(what => what switch
@@ -34,7 +34,7 @@ public sealed class WTelegramGateway : ITelegramGateway
             "password" => OnPasswordRequested(),
             _ => null,
         }, sessionStore)
-        { ParallelTransfers = Math.Clamp(parallelTransfers, 1, 10) }; // Telegram tavsiyasi: ~10 parallel 512 KiB qism kanalni to'ldiradi; >10 FLOOD xavfi
+        { ParallelTransfers = Math.Clamp(parallelTransfers, 1, 16) }; // WTelegramClient standarti 2; Telegram rasmiy hujjati bir nechta parallel qismni tavsiya qiladi. FLOOD_WAIT chiqsa FloodPolicy kutadi
     }
 
     public bool IsPremium => _me?.flags.HasFlag(User.Flags.premium) == true;
@@ -137,6 +137,31 @@ public sealed class WTelegramGateway : ITelegramGateway
             catch (RpcException e) { throw Map(e); }
         }, ct).ConfigureAwait(false);
 
+    public async Task<IReadOnlyList<ChannelRef>> ListOwnChannelsAsync(CancellationToken ct) =>
+        await _policy.ExecuteAsync(async () =>
+        {
+            try
+            {
+                var chats = await _client.Messages_GetAllChats().ConfigureAwait(false);
+                var own = chats.chats.Values.OfType<Channel>().Where(c => c.IsChannel && c.flags.HasFlag(Channel.Flags.creator)).ToList();
+                foreach (var c in own) _channelCache[c.id] = c;
+                return (IReadOnlyList<ChannelRef>)own.Select(c => new ChannelRef(c.id, c.access_hash, c.title)).ToList();
+            }
+            catch (RpcException e) { throw Map(e); }
+        }, ct).ConfigureAwait(false);
+
+    public async Task<ChannelRef> RenameChannelAsync(ChannelRef channel, string newTitle, CancellationToken ct) =>
+        await _policy.ExecuteAsync(async () =>
+        {
+            try
+            {
+                await _client.Channels_EditTitle(new InputChannel(channel.Id, channel.AccessHash), newTitle).ConfigureAwait(false);
+                return channel with { Title = newTitle };
+            }
+            catch (RpcException e) when (e.Message == "CHAT_NOT_MODIFIED") { return channel with { Title = newTitle }; }
+            catch (RpcException e) { throw Map(e); }
+        }, ct).ConfigureAwait(false);
+
     /// <summary>
     /// DIQQAT: bu yerda qayta urinish YO'Q. WTelegramClient yuklashdan keyin (xato bo'lsa ham) oqimni yopadi, shuning uchun
     /// bir xil <paramref name="data"/> bilan qayta urinish "Cannot access a closed Stream" beradi. Vaqtinchalik xato va FLOOD_WAIT
@@ -147,15 +172,27 @@ public sealed class WTelegramGateway : ITelegramGateway
     {
         try
         {
-            var file = await _client.UploadFileAsync(data, fileName,
-                (transmitted, total) => { progress?.Report(transmitted); ct.ThrowIfCancellationRequested(); })
-                .ConfigureAwait(false);
+            var work = _client.UploadFileAsync(new ThrottledStream(data, TransferLimits.Upload), fileName,
+                (transmitted, total) => { progress?.Report(transmitted); ct.ThrowIfCancellationRequested(); });
+            // kutubxona bekor qilishni faqat keyingi qism tugagach payqaydi (sekin tarmoqda o'nlab soniya): biz darhol qaytamiz,
+            // fon vazifasi o'zi to'xtaydi (xatosi kuzatiladi, jurnalga tushmaydi)
+            var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using (ct.Register(static s => ((TaskCompletionSource)s!).TrySetResult(), cancelled))
+            {
+                if (await Task.WhenAny(work, cancelled.Task).ConfigureAwait(false) != work)
+                {
+                    _ = work.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                    ct.ThrowIfCancellationRequested();
+                }
+            }
+            var file = await work.ConfigureAwait(false);
             var msg = await _client.SendMediaAsync(Peer(ch), caption, file, "application/octet-stream").ConfigureAwait(false);
             var doc = (msg.media as MessageMediaDocument)?.document as Document
                 ?? throw new InvalidOperationException("Xabarda hujjat topilmadi.");
             return new UploadedDoc(ch, msg.id, ToLoc(doc, ch, msg.id), doc.size);
         }
         catch (RpcException e) { throw Map(e); }
+        catch (ObjectDisposedException) { throw new OperationCanceledException("Telegram ulanishi yopildi (dastur chiqmoqda)."); }
         catch (Exception e) when (e is IOException or TimeoutException or System.Net.Sockets.SocketException or WTelegram.WTException)
         { throw new TelegramTransientException(e.Message, e); }
     }
@@ -169,10 +206,12 @@ public sealed class WTelegramGateway : ITelegramGateway
             {
                 try
                 {
-                    var input = new InputDocumentFileLocation
-                    { id = loc.DocumentId, access_hash = loc.AccessHash, file_reference = loc.FileReference, thumb_size = "" };
+                    InputFileLocationBase input = loc.PhotoSize is { } ps
+                        ? new InputPhotoFileLocation { id = loc.DocumentId, access_hash = loc.AccessHash, file_reference = loc.FileReference, thumb_size = ps }
+                        : new InputDocumentFileLocation { id = loc.DocumentId, access_hash = loc.AccessHash, file_reference = loc.FileReference, thumb_size = "" };
                     // MUHIM: Telegram limit 4096 ga karrali bo'lishini talab qiladi (aks holda LIMIT_INVALID). Oxirgi (to'liq bo'lmagan) blok va kichik
                     // fayllar (masalan indeks, 2.6 KB) uchun ham har doim to'liq 1 MiB so'raymiz; server fayl oxirigacha qaytaradi.
+                    await TransferLimits.Download.WaitAsync(Block, ct).ConfigureAwait(false);
                     var res = await _client.Upload_GetFile(input, offset, RequestLimit).ConfigureAwait(false);
                     if (res is not Upload_File f) throw new NotSupportedException("CDN javoblari qo'llab-quvvatlanmaydi.");
                     f.bytes.AsSpan(0, Math.Min(f.bytes.Length, dest.Length)).CopyTo(dest.Span);
@@ -184,14 +223,19 @@ public sealed class WTelegramGateway : ITelegramGateway
                 }
                 catch (RpcException e) { throw Map(e); }
             }
-        }, ct).ConfigureAwait(false);
+        }, ForegroundFloodLimit, ct).ConfigureAwait(false);
     }
+
+    /// <summary>Fayl o'qishda shundan uzun FLOOD_WAIT kutilmaydi: o'qish xato bilan tugaydi (Explorer qotib qolmaydi). Fon vazifalari o'z siyosati bilan kutadi.</summary>
+    internal static readonly TimeSpan ForegroundFloodLimit = TimeSpan.FromSeconds(60);
 
     private async Task<DocLocation> RefreshAsync(DocLocation loc)
     {
         var msgs = await _client.Channels_GetMessages(InChannel(loc.Channel), loc.MessageId).ConfigureAwait(false);
         var m = msgs.Messages.OfType<Message>().FirstOrDefault()
             ?? throw new FileNotFoundException("Xabar o'chirilgan.");
+        if (m.media is MessageMediaPhoto { photo: Photo ph } && PickPhotoSize(ph) is { } pz)
+            return ToPhotoLoc(ph, pz, loc.Channel, m.id);
         var doc = (m.media as MessageMediaDocument)?.document as Document
             ?? throw new FileNotFoundException("Xabarda hujjat yo'q.");
         return ToLoc(doc, loc.Channel, m.id);
@@ -215,7 +259,10 @@ public sealed class WTelegramGateway : ITelegramGateway
             {
                 var doc = (m.media as MessageMediaDocument)?.document as Document;
                 var name = doc?.attributes.OfType<DocumentAttributeFilename>().FirstOrDefault()?.file_name;
-                yield return new ChannelMessage(m.id, m.Date, m.message, doc is null ? null : ToLoc(doc, ch, m.id), name);
+                DocLocation? loc = doc is null ? null : ToLoc(doc, ch, m.id);
+                if (doc is null && m.media is MessageMediaPhoto { photo: Photo ph } && PickPhotoSize(ph) is { } pz)
+                { loc = ToPhotoLoc(ph, pz, ch, m.id); name = $"photo_{m.id}.jpg"; } // forward qilingan rasm
+                yield return new ChannelMessage(m.id, m.Date, m.message, loc, name);
             }
             offsetId = batch.Min(m => m.id);
             if (batch.Count < 100) yield break;
@@ -272,6 +319,26 @@ public sealed class WTelegramGateway : ITelegramGateway
     // ---------- yordamchilar ----------
     private InputPeerChannel Peer(ChannelRef c) => new(c.Id, c.AccessHash);
     private static InputChannel InChannel(ChannelRef c) => new(c.Id, c.AccessHash);
+
+    /// <summary>Rasmning eng katta yuklab olinadigan o'lchami (turi va bayt hajmi). Faqat kichik "stripped" ko'rinishi bo'lsa null.</summary>
+    internal static (string Type, long Size)? PickPhotoSize(Photo p)
+    {
+        (string, long)? best = null;
+        foreach (var s in p.sizes ?? [])
+        {
+            (string, long)? c = s switch
+            {
+                PhotoSizeProgressive pp when pp.sizes is { Length: > 0 } => (pp.type, pp.sizes[^1]),
+                PhotoSize ps => (ps.type, ps.size),
+                _ => null, // PhotoCachedSize/PhotoStrippedSize — yuklab olinmaydi
+            };
+            if (c is { } cc && cc.Item2 > 0 && (best is null || cc.Item2 > best.Value.Item2)) best = c;
+        }
+        return best;
+    }
+
+    private static DocLocation ToPhotoLoc(Photo p, (string Type, long Size) sz, ChannelRef ch, int msgId) =>
+        new(p.id, p.access_hash, p.file_reference, p.dc_id, sz.Size, ch, msgId, sz.Type);
 
     private static DocLocation ToLoc(Document d, ChannelRef ch, int msgId) =>
         new(d.id, d.access_hash, d.file_reference, d.dc_id, d.size, ch, msgId);

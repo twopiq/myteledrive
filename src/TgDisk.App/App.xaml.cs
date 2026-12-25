@@ -38,7 +38,10 @@ public partial class App : Application
         var signalName = $"Global\\TgDisk-show-{_single.Id}";
         if (!_single.IsFirst)
         {
-            try { using var s = EventWaitHandle.OpenExisting(signalName); s.Set(); } catch (Exception) { }
+            bool signaled = false;
+            try { using var s = EventWaitHandle.OpenExisting(signalName); s.Set(); signaled = true; } catch (Exception) { }
+            // boshqa Windows foydalanuvchisining nusxasi signalga ruxsat bermaydi: jim yopilmasin, sababini aytamiz
+            if (!signaled) MessageBox.Show(Strings.AlreadyRunning, "TgDisk", MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown(0); return;
         }
         _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, signalName);
@@ -55,7 +58,7 @@ public partial class App : Application
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion?.Split('+')[0] ?? "0.0.0";
         var updates = new TgDisk.Updates.GitHubUpdateService(TgDisk.Updates.GitHubUpdateService.CreateClient(), config.UpdateRepo);
         _controller = new AppController(paths, config, env, new WinFspHostFactory(), log, updates, version);
-        _tray = new TrayIcon(() => _controller.State, () => _controller.PendingUploads,
+        _tray = new TrayIcon(() => _controller.State, () => _controller.ActiveUploads,
             () => _controller.UploadProgress is { } p ? UploadProgressText.Short(p) : null);
         _tray.ActionInvoked += OnTray;
         SessionEnding += OnSessionEnding;
@@ -67,7 +70,8 @@ public partial class App : Application
         bool wasBusy = false;
         ui.Tick += (_, _) =>
         {
-            bool busy = _controller.PendingUploads > 0 || _controller.UploadProgress is not null;
+            bool busy = _controller.PendingUploads > 0 || _controller.UploadProgress is not null || TgDisk.Telegram.FloodWatch.Current is not null
+                || TgDisk.Telegram.TransferLimits.EffectiveNow() != (0, 0);   // cheklov qatori jadval bo'yicha paydo bo'lib/yo'qolib turadi
             // yuklash tugagan zahoti ham bir marta yangilaymiz, aks holda oyna "99%, 1 soniya qoldi" holatida qotib qoladi
             if (busy || wasBusy) { _tray?.Refresh(); if (_main is { IsVisible: true }) _main.Update(); }
             wasBusy = busy;
@@ -148,6 +152,7 @@ public partial class App : Application
             case TrayAction.OpenWindow: ShowMain(); break;
             case TrayAction.OpenDrive: _main?.OpenDrive(); break;
             case TrayAction.SyncNow: _ = _controller!.SyncNowAsync(); break;
+            case TrayAction.UploadQueue: _main?.OpenUploadQueue(); break;
             case TrayAction.Quit: Quit(); break;
         }
     }

@@ -37,6 +37,22 @@ public class SessionStreamTests
         finally { Directory.Delete(dir, true); }
     }
 
+    /// <summary>Mavjud sessiya vault'dan yuklangach u O'SISHI mumkin (yangi DC kaliti): oldin NotSupportedException "Memory stream is not expandable".</summary>
+    [Fact]
+    public void Loaded_session_can_grow()
+    {
+        var (v, dir) = NewVault();
+        try
+        {
+            var first = new SessionStream(v, "g"); first.Write(new byte[50]); first.Flush();
+            var s = new SessionStream(v, "g");
+            Assert.Equal(50, s.Length);
+            s.Position = 0; s.Write(new byte[120]); s.SetLength(120);
+            Assert.Equal(120, Convert.FromBase64String(v.Get("g")!).Length);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void Flush_and_Dispose_persist_pending_write()
     {

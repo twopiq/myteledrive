@@ -130,7 +130,10 @@ public sealed class IndexSync(MetadataStore meta, ITelegramGateway tg, ChannelRe
             using var ms = new MemoryStream(payload, writable: false);
             return await tg.UploadStreamAsync(channel, ms, payload.Length, "tgdisk-index.bin", json, null, ct).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
-        await _policy.ExecuteAsync(() => tg.PinAsync(channel, up.MessageId, ct), ct).ConfigureAwait(false);
+        // qadash faqat ko'rinish uchun (indeks tarixdan topiladi): FLOOD_WAIT bo'lsa sinxronlashni 5 daqiqagacha kutdirmaymiz
+        try { await _policy.ExecuteAsync(async () => { await tg.PinAsync(channel, up.MessageId, ct).ConfigureAwait(false); return 0; }, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false); }
+        catch (Exception e) when (e is TelegramFloodException or TelegramTransientException)
+        { Log?.Invoke($"Indeks xabarini qadab bo'lmadi (e'tiborsiz qoldirildi): {e.Message}"); }
 
         if (_lastPushed is { } last) _stale.Add(last);
         else

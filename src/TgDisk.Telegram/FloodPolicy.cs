@@ -6,18 +6,22 @@ public sealed class FloodPolicy(Func<TimeSpan, CancellationToken, Task>? delay =
 {
     private readonly Func<TimeSpan, CancellationToken, Task> _delay = delay ?? Task.Delay;
 
-    public async Task<T> ExecuteAsync<T>(Func<Task<T>> op, CancellationToken ct)
+    public Task<T> ExecuteAsync<T>(Func<Task<T>> op, CancellationToken ct) => ExecuteAsync(op, null, ct);
+
+    /// <param name="maxFloodWait">null — hech qachon rad etmaydi (har qanday FLOOD_WAIT'ni kutadi). Berilsa va FLOOD_WAIT shundan uzun bo'lsa —
+    /// kutmasdan istisnoni chaqiruvchiga qaytaradi (masalan, foydalanuvchi o'qiyotgan fayl daqiqalab qotib qolmasligi uchun).</param>
+    public async Task<T> ExecuteAsync<T>(Func<Task<T>> op, TimeSpan? maxFloodWait, CancellationToken ct)
     {
         int transient = 0;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
             try { return await op().ConfigureAwait(false); }
-            catch (TelegramFloodException f)
+            catch (TelegramFloodException f) when (maxFloodWait is null || f.Seconds <= maxFloodWait.Value.TotalSeconds)
             {
                 var wait = TimeSpan.FromSeconds(f.Seconds + Random.Shared.Next(1, 5));
                 log?.Invoke($"FLOOD_WAIT {wait.TotalSeconds:0}s ({f.Operation ?? "?"})");
-                await _delay(wait, ct).ConfigureAwait(false);
+                using (FloodWatch.Begin(f.Operation ?? "?", wait)) await _delay(wait, ct).ConfigureAwait(false);
             }
             catch (TelegramTransientException) when (++transient < maxTransientAttempts)
             {

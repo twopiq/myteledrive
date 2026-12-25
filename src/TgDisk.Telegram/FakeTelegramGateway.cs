@@ -13,6 +13,7 @@ public sealed class FakeTelegramGateway : ITelegramGateway
         public int Id = id; public ChannelRef Channel = ch; public byte[] Data = data;
         public string Caption = caption; public string Name = name; public long DocId = docId;
         public byte[] FileRef = RandomNumberGenerator.GetBytes(8);
+        public string? PhotoSize;
         public DateTimeOffset Date = DateTimeOffset.UtcNow;
     }
 
@@ -90,6 +91,27 @@ public sealed class FakeTelegramGateway : ITelegramGateway
 
     private void RequireLogin() { if (_auth != AuthState.LoggedIn) throw new InvalidOperationException("AUTH_KEY_UNREGISTERED"); }
 
+    public Task<IReadOnlyList<ChannelRef>> ListOwnChannelsAsync(CancellationToken ct)
+    {
+        RequireLogin(); Inject();
+        lock (_gate) return Task.FromResult<IReadOnlyList<ChannelRef>>(_channels.Values.ToList());
+    }
+
+    public Task<ChannelRef> RenameChannelAsync(ChannelRef channel, string newTitle, CancellationToken ct)
+    {
+        RequireLogin(); Inject();
+        lock (_gate)
+        {
+            var key = _channels.First(kv => kv.Value.Id == channel.Id).Key;
+            var renamed = channel with { Title = newTitle };
+            _channels.Remove(key); _channels[newTitle] = renamed;
+            return Task.FromResult(renamed);
+        }
+    }
+
+    /// <summary>Test: telefonda yaratilgan kanalni taqlid qiladi (shu nomli kanal Telegram'da allaqachon bor).</summary>
+    public ChannelRef AddChannelExternally(string title) => EnsureChannelAsync(title, default).GetAwaiter().GetResult();
+
     public Task<ChannelRef> EnsureChannelAsync(string title, CancellationToken ct)
     {
         RequireLogin(); Inject();
@@ -129,7 +151,19 @@ public sealed class FakeTelegramGateway : ITelegramGateway
     }
 
     private static DocLocation Loc(Stored s) =>
-        new(s.DocId, 555, s.FileRef, 2, s.Data.Length, s.Channel, s.Id);
+        new(s.DocId, 555, s.FileRef, 2, s.Data.Length, s.Channel, s.Id, s.PhotoSize);
+
+    /// <summary>Test: kanalga telefondan forward qilingan RASM (MessageMediaPhoto) qo'shadi.</summary>
+    public int AddForeignPhoto(ChannelRef channel, byte[] data, string caption = "")
+    {
+        lock (_gate)
+        {
+            var s = new Stored(_nextMsg++, channel, data, caption, "", _nextDoc++) { PhotoSize = "y" };
+            s.Name = $"photo_{s.Id}.jpg";
+            _messages[channel.Id].Add(s);
+            return s.Id;
+        }
+    }
 
     /// <summary>file_reference'ni eskirtiradi (keyingi o'qish uni yangilashi kerak).</summary>
     public void ExpireFileReferences() { lock (_gate) foreach (var l in _messages.Values) foreach (var s in l) s.FileRef = RandomNumberGenerator.GetBytes(8); }
@@ -144,6 +178,7 @@ public sealed class FakeTelegramGateway : ITelegramGateway
             ReadBlockCalls++;
             var s = _messages[loc.Channel.Id].FirstOrDefault(m => m.Id == loc.MessageId)
                 ?? throw new FileNotFoundException("MESSAGE_ID_INVALID");
+            if (s.PhotoSize != loc.PhotoSize) throw new InvalidOperationException("LOCATION_INVALID: rasm/hujjat turi mos emas.");
             if (!s.FileRef.AsSpan().SequenceEqual(loc.FileReference))
             {
                 FileRefRefreshes++; loc = Loc(s); // gateway xabarni qayta olib, yangi file_reference bilan takrorlaydi

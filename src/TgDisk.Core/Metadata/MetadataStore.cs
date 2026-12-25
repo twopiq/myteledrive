@@ -111,7 +111,15 @@ public sealed class MetadataStore : IDisposable
     {
         lock (_gate)
         {
-            if (_nodes.TryGetValue(id, out var existing)) return existing;
+            if (_nodes.TryGetValue(id, out var existing))
+            {
+                if (!existing.Deleted) return existing;
+                // foydalanuvchi "Telegram" papkasini o'chirgan (tombstone): yangi import uchun uni qayta tiklaymiz, aks holda ichiga fayl qo'shib bo'lmaydi
+                Require(parentId);
+                Update(existing with { Deleted = false, DeletedAt = null, ParentId = parentId, Name = name, Modified = _now() });
+                FixStructure(id);
+                return _nodes[id];
+            }
             Require(parentId);
             var now = _now();
             _clock = _clock.Tick(now);
@@ -138,6 +146,16 @@ public sealed class MetadataStore : IDisposable
     }
 
     /// <summary>Yangi versiya o'rnatiladi (fayl yuklangandan keyin).</summary>
+    /// <summary>Telegram'da nusxasi yo'q (sinxronlanmaydigan) faylning mahalliy hajmini yozadi — qayta ishga tushgandan keyin ham ko'rinishi uchun.</summary>
+    public Node SetLocalSize(Guid id, long size)
+    {
+        lock (_gate)
+        {
+            var n = Require(id);
+            return n.Size == size ? n : Update(n with { Size = size, Modified = _now() });
+        }
+    }
+
     public Node SetContent(Guid id, FileVersion version, long size)
     {
         lock (_gate)
@@ -170,6 +188,12 @@ public sealed class MetadataStore : IDisposable
             if (n.Kind != NodeKind.Folder || n.Id == Node.RootId) throw new InvalidOperationException("Faqat oddiy papka kanalga bog'lanadi.");
             return Update(n with { ChannelId = channelId, ChannelTitle = title });
         }
+    }
+
+    /// <summary>O'z kanaliga bog'langan (o'chirilmagan) papkalar.</summary>
+    public IReadOnlyList<Node> ChannelFolders()
+    {
+        lock (_gate) return _nodes.Values.Where(n => !n.Deleted && n.Kind == NodeKind.Folder && n.ChannelId is not null && n.ChannelTitle is not null).ToList();
     }
 
     /// <summary>Berilgan kanal ID'sini ishlatadigan papka (kanalni qayta ochish uchun).</summary>
@@ -213,7 +237,7 @@ public sealed class MetadataStore : IDisposable
             var n = Require(id);
             if (n.Id == Node.RootId) throw new InvalidOperationException("Ildizni o'chirib bo'lmaydi.");
             if (n.Kind == NodeKind.Folder && Children(id).Count > 0) throw new FolderNotEmptyException();
-            return Update(n with { Deleted = true, Modified = _now() });
+            return Update(n with { Deleted = true, DeletedAt = _now(), Modified = _now() });
         }
     }
 
@@ -223,10 +247,106 @@ public sealed class MetadataStore : IDisposable
         lock (_gate) return _nodes.Values.Where(n => !n.Deleted && n.Kind == NodeKind.File && n.Current is { Chunks.Count: > 0 }).ToList();
     }
 
-    /// <summary>Tombstone qo'yilgan, lekin Telegram'da xabarlari hali o'chirilmagan tugunlar.</summary>
+    /// <summary>Tombstone qo'yilgan, lekin Telegram'da xabarlari (joriy yoki eski versiyalari) hali o'chirilmagan tugunlar.</summary>
     public IReadOnlyList<Node> DeletedWithContent()
     {
-        lock (_gate) return _nodes.Values.Where(n => n.Deleted && n.Current is not null).ToList();
+        lock (_gate) return _nodes.Values.Where(n => n.Deleted && (n.Current is not null || n.History is { Count: > 0 })).ToList();
+    }
+
+    /// <summary>Butun disk bo'yicha nom qidiruvi (katta-kichik harf farqsiz, qism bo'yicha). Telegram'ga murojaat qilmaydi.</summary>
+    public IReadOnlyList<Node> SearchByName(string text, int limit = 500)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return [];
+        var q = text.Trim();
+        lock (_gate)
+            return _nodes.Values.Where(n => !n.Deleted && n.Id != Node.RootId && n.Name.Contains(q, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(n => n.Kind == NodeKind.Folder).ThenBy(n => n.Name, StringComparer.CurrentCultureIgnoreCase).Take(limit).ToList();
+    }
+
+    /// <summary>Shifrlangan eski versiyalari (tarix) bor yoki savatdagi shifrlangan fayllar: shifrlash o'chirilganda ularni o'qib bo'lmay qoladi.</summary>
+    public IReadOnlyList<Node> WithEncryptedLeftovers()
+    {
+        lock (_gate) return _nodes.Values.Where(n => (n.Deleted && n.Current is { Encrypted: true }) || (n.History?.Any(v => v.Encrypted) == true)).ToList();
+    }
+
+    /// <summary>Tarixdan berilgan versiyalarni olib tashlaydi.</summary>
+    public void DropHistory(Guid id, Func<FileVersion, bool> predicate)
+    {
+        lock (_gate)
+        {
+            var n = _nodes.GetValueOrDefault(id); if (n?.History is null) return;
+            var left = n.History.Where(v => !predicate(v)).ToList();
+            Update(n with { History = left.Count == 0 ? null : left });
+        }
+    }
+
+    /// <summary>O'chirilgan (tombstone ham) tugunni qaytaradi.</summary>
+    public Node? GetAny(Guid id) { lock (_gate) return _nodes.GetValueOrDefault(id); }
+
+    /// <summary>
+    /// Savatdagi fayl: o'chirilgan, lekin Telegram'da xabarlari bor. Faqat fayllar (papka tombstone'lari ko'rsatilmaydi).
+    /// </summary>
+    public IReadOnlyList<Node> Trash()
+    {
+        lock (_gate) return _nodes.Values.Where(n => n.Deleted && n.Kind == NodeKind.File && n.Current is { Chunks.Count: > 0 }).OrderByDescending(n => n.DeletedAt).ToList();
+    }
+
+    /// <summary>Savatdan tiklaydi. Ota papka yo'q/o'chirilgan bo'lsa — ildizga; nom band bo'lsa — " (tiklandi)" qo'shiladi.</summary>
+    public Node Undelete(Guid id)
+    {
+        lock (_gate)
+        {
+            var n = _nodes.GetValueOrDefault(id) ?? throw new FileNotFoundException("Tugun topilmadi.");
+            if (!n.Deleted) return n;
+            var parent = _nodes.GetValueOrDefault(n.ParentId) is { Deleted: false, Kind: NodeKind.Folder } ? n.ParentId : Node.RootId;
+            string name = n.Name;
+            for (int i = 1; IsNameTaken(parent, name, n.Id); i++)
+            {
+                var ext = Path.GetExtension(n.Name);
+                name = Path.GetFileNameWithoutExtension(n.Name) + (i == 1 ? " (tiklandi)" : $" (tiklandi {i})") + ext;
+            }
+            return Update(n with { Deleted = false, DeletedAt = null, ParentId = parent, Name = name, Modified = _now() });
+        }
+    }
+
+    private bool IsNameTaken(Guid parentId, string name, Guid exceptId) =>
+        _nodes.Values.Any(c => !c.Deleted && c.ParentId == parentId && c.Id != exceptId && string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Yangi versiya o'rnatadi; joriy versiya tarixga o'tadi (eng ko'pi bilan <paramref name="keepVersions"/> ta saqlanadi).
+    /// Qaytaradi: tarixdan chiqib ketgan (Telegram'dan o'chirilishi kerak) versiyalar.
+    /// </summary>
+    public IReadOnlyList<FileVersion> ReplaceContent(Guid id, FileVersion version, long size, int keepVersions)
+    {
+        lock (_gate)
+        {
+            var n = Require(id);
+            var hist = new List<FileVersion>();
+            if (n.Current is { Chunks.Count: > 0 } cur && !SameChunks(cur, version)) hist.Add(cur);
+            hist.AddRange(n.History ?? []);
+            var keep = Math.Max(0, keepVersions);
+            var evicted = hist.Skip(keep).ToList();
+            Update(n with { Current = version, Size = size, Modified = _now(), History = hist.Count == 0 || keep == 0 ? null : hist.Take(keep).ToList() });
+            return evicted;
+        }
+    }
+
+    private static bool SameChunks(FileVersion a, FileVersion b) =>
+        a.Chunks.Count > 0 && b.Chunks.Count > 0 && a.Chunks.Select(c => (c.ChannelId, c.MessageId)).SequenceEqual(b.Chunks.Select(c => (c.ChannelId, c.MessageId)));
+
+    /// <summary>Tarixdagi versiyani joriy qiladi (joriysi tarixga o'tadi). Versiya topilmasa — false.</summary>
+    public bool RestoreVersion(Guid id, int versionNumber)
+    {
+        lock (_gate)
+        {
+            var n = Require(id);
+            var target = n.History?.FirstOrDefault(v => v.Version == versionNumber);
+            if (target is null) return false;
+            var hist = (n.History ?? []).Where(v => v.Version != versionNumber).ToList();
+            if (n.Current is { } cur) hist.Insert(0, cur);
+            Update(n with { Current = target, Size = target.Chunks.Sum(c => c.Length), Modified = _now(), History = hist });
+            return true;
+        }
     }
 
     /// <summary>Xabarlar o'chirilgandan keyin tombstone'dan kontent havolalarini olib tashlaydi.</summary>
@@ -235,7 +355,7 @@ public sealed class MetadataStore : IDisposable
         lock (_gate)
         {
             var n = _nodes.GetValueOrDefault(id) ?? throw new FileNotFoundException("Tugun topilmadi.");
-            Update(n with { Current = null });
+            Update(n with { Current = null, History = null });
         }
     }
 

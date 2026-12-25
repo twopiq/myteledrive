@@ -4,12 +4,15 @@ using System.Text.Json;
 namespace TgDisk.Infrastructure;
 
 /// <summary>
-/// "Shu kompyuterda eslab qol" rejimi: vault.bin = "TGD1" || DPAPI(CurrentUser, entropy)(JSON).
-/// Boshqa kompyuter/foydalanuvchida ochilmaydi (TryOpen false) — portable parol rejimiga o'tish yoki qayta kirish kerak.
+/// "Shu kompyuterda eslab qol" rejimi: vault.bin = "TGD2" || DPAPI(LocalMachine, entropy)(JSON) — shu kompyuterdagi BARCHA Windows
+/// foydalanuvchilari ochadi (qayta login kerak emas). Eski "TGD1" (CurrentUser) seyf egasi ochganda TGD2 ga ko'chiriladi.
+/// Boshqa kompyuterda ochilmaydi (TryOpen false) — portable parol rejimiga o'tish yoki qayta kirish kerak.
+/// DIQQAT: LocalMachine — shu kompyuterdagi har qanday foydalanuvchi/jarayon seyfni o'qiy oladi; ko'proq himoya uchun portable parol seyfi.
 /// </summary>
 public sealed class DpapiVault : ISecretVault
 {
-    private static readonly byte[] Magic = "TGD1"u8.ToArray();
+    private static readonly byte[] Magic = "TGD2"u8.ToArray();
+    private static readonly byte[] LegacyMagic = "TGD1"u8.ToArray();
     private static readonly byte[] Entropy = "TgDisk.AppSalt.v1"u8.ToArray();
 
     private readonly string _path;
@@ -22,15 +25,17 @@ public sealed class DpapiVault : ISecretVault
     {
         _path = path;
         _protect = protect ?? DefaultProtect;
-        _unprotect = unprotect ?? DefaultUnprotect;
+        _unprotect = unprotect ?? DefaultUnprotect; // instance metod: _legacyFile ga qaraydi
     }
 
+    private bool _legacyFile; // ochilgan fayl TGD1 (CurrentUser) edi
+
     private static byte[] DefaultProtect(byte[] d) =>
-        OperatingSystem.IsWindows() ? ProtectedData.Protect(d, Entropy, DataProtectionScope.CurrentUser)
+        OperatingSystem.IsWindows() ? ProtectedData.Protect(d, Entropy, DataProtectionScope.LocalMachine)
                                     : throw new PlatformNotSupportedException("DPAPI faqat Windows'da.");
 
-    private static byte[] DefaultUnprotect(byte[] d) =>
-        OperatingSystem.IsWindows() ? ProtectedData.Unprotect(d, Entropy, DataProtectionScope.CurrentUser)
+    private byte[] DefaultUnprotect(byte[] d) =>
+        OperatingSystem.IsWindows() ? ProtectedData.Unprotect(d, Entropy, _legacyFile ? DataProtectionScope.CurrentUser : DataProtectionScope.LocalMachine)
                                     : throw new PlatformNotSupportedException("DPAPI faqat Windows'da.");
 
     public bool Exists => File.Exists(_path);
@@ -44,12 +49,19 @@ public sealed class DpapiVault : ISecretVault
         try
         {
             var raw = File.ReadAllBytes(_path);
-            if (raw.Length <= 4 || !raw.AsSpan(0, 4).SequenceEqual(Magic)) return false;
+            if (raw.Length <= 4) return false;
+            _legacyFile = raw.AsSpan(0, 4).SequenceEqual(LegacyMagic);
+            if (!_legacyFile && !raw.AsSpan(0, 4).SequenceEqual(Magic)) return false;
             var plain = _unprotect(raw[4..]);
             _data.Clear();
             foreach (var kv in JsonSerializer.Deserialize<Dictionary<string, string>>(plain) ?? []) _data[kv.Key] = kv.Value;
             CryptographicOperations.ZeroMemory(plain);
             _open = true;
+            if (_legacyFile)
+            {
+                // egasi ochdi: butun kompyuter uchun TGD2 ga ko'chiramiz (yozib bo'lmasa — eski holatda qoladi)
+                try { Save(); _legacyFile = false; } catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException) { }
+            }
             return true;
         }
         catch (Exception e) when (e is CryptographicException or JsonException or IOException) { return false; }

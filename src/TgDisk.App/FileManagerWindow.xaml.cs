@@ -43,6 +43,21 @@ public partial class FileManagerWindow : Window
         if (Ask(Strings.FmNewFolder, "") is { } name) _vm.NewFolder(name);
     }
 
+    /// <summary>Ulashish xizmati (disk ulangach MainWindow beradi).</summary>
+    public ShareService? Share { get; set; }
+
+    private void OnShare(object s, RoutedEventArgs e)
+    {
+        if (Share is null || List.SelectedItem is not FileItem i) return;
+        new ShareWindow(Share, i) { Owner = this }.ShowDialog();
+    }
+
+    private void OnVersions(object s, RoutedEventArgs e)
+    {
+        if (List.SelectedItem is not FileItem { IsFolder: false } i) return;
+        new VersionsWindow(_vm.VersionsFor(i)) { Owner = this }.ShowDialog();
+    }
+
     private void OnRename(object s, RoutedEventArgs e)
     {
         if (List.SelectedItem is FileItem i && Ask(Strings.FmRename, i.Name) is { } name) _vm.Rename(i, name);

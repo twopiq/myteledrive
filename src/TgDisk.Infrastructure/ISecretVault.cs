@@ -23,7 +23,7 @@ public static class VaultDetector
         using var fs = File.OpenRead(path);
         if (fs.Read(m) < 4) return VaultMode.None;
         if (m.SequenceEqual("TGV1"u8)) return VaultMode.Portable;
-        if (m.SequenceEqual("TGD1"u8)) return VaultMode.MachineBound;
+        if (m.SequenceEqual("TGD1"u8) || m.SequenceEqual("TGD2"u8)) return VaultMode.MachineBound;
         return VaultMode.None;
     }
 }

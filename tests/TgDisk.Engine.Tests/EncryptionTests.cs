@@ -125,6 +125,31 @@ public class EncryptionEngineTests
     }
 
     [Fact]
+    public async Task RetainedCopies_AreTrimmedToLimit_OldestFirst()
+    {
+        await using var e = await Env.CreateAsync(chunk: 2 * MiB, retainMax: 3 * MiB / 2); // 1.5 MiB: ikkita 1 MiB nusxa sig'maydi
+        var d1 = RandomNumberGenerator.GetBytes((int)MiB); var d2 = RandomNumberGenerator.GetBytes((int)MiB);
+        var a = await e.PutAsync(@".bin", d1);
+        var b = await e.PutAsync(@".bin", d2);
+        var staging = Path.Combine(e.Dir, "staging");
+        var left = Directory.EnumerateFiles(staging, "*.tmp").ToList();
+        Assert.Single(left);                                            // faqat oxirgisi (b) qoldi
+        Assert.EndsWith(b.Id.ToString("N") + ".tmp", left[0]);
+        Assert.Equal(d1, await e.ReadAllAsync(a.Id, d1.Length));        // o'chirilgan nusxa Telegram'dan o'qiladi
+        Assert.Equal(d2, await e.ReadAllAsync(b.Id, d2.Length));
+    }
+
+    [Fact]
+    public async Task RetainedLimitZero_DropsCopyImmediately()
+    {
+        await using var e = await Env.CreateAsync(chunk: 2 * MiB, retainMax: 0);
+        var d = RandomNumberGenerator.GetBytes((int)MiB);
+        var n = await e.PutAsync(@".bin", d);
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(e.Dir, "staging"), "*.tmp"));
+        Assert.Equal(d, await e.ReadAllAsync(n.Id, d.Length));
+    }
+
+    [Fact]
     public async Task NoKey_ReadingEncryptedFile_Throws()
     {
         await using var e = await Env.CreateAsync(chunk: 2 * MiB);

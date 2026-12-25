@@ -14,6 +14,8 @@
             <Button Content="{x:Static p:Strings.FmDownload}" Click="OnDownload"/>
             <Button Content="{x:Static p:Strings.FmRename}" Click="OnRename"/>
             <Button Content="{x:Static p:Strings.FmDelete}" Click="OnDelete"/>
+            <Button Content="{x:Static p:Strings.VersionsBtn}" Click="OnVersions"/>
+            <Button Content="{x:Static p:Strings.ShareBtn}" Click="OnShare"/>
         </WrapPanel>
         <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="180"/></Grid.ColumnDefinitions>
@@ -28,7 +30,7 @@
         <ListView x:Name="List" ItemsSource="{Binding Items}" SelectionMode="Extended" MouseDoubleClick="OnDoubleClick">
             <ListView.View>
                 <GridView>
-                    <GridViewColumn Header="{x:Static p:Strings.FmColName}" Width="400" DisplayMemberBinding="{Binding Name}"/>
+                    <GridViewColumn Header="{x:Static p:Strings.FmColName}" Width="400" DisplayMemberBinding="{Binding Shown}"/>
                     <GridViewColumn Header="{x:Static p:Strings.FmColSize}" Width="100" DisplayMemberBinding="{Binding SizeText}"/>
                     <GridViewColumn Header="{x:Static p:Strings.FmColModified}" Width="200" DisplayMemberBinding="{Binding Modified, StringFormat=g}"/>
                 </GridView>

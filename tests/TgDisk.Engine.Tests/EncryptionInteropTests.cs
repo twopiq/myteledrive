@@ -109,7 +109,7 @@ public class EncryptedResumeTests
         int calls = 0;
         e.Tg.UploadGate = ct => Interlocked.Increment(ref calls) >= 3 ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
         e.Engine.ResumeQueue();
-        await WaitFor(() => Count(e) == 2 && e.Engine.GetUploadQueue() is [{ State: UploadItemState.Uploading }]);
+        await WaitFor(() => Volatile.Read(ref calls) >= 3 && Count(e) == 2 && e.Engine.GetUploadQueue() is [{ State: UploadItemState.Uploading }]);
         e.Engine.PauseUpload(n.Id);
         await WaitFor(() => e.Engine.GetUploadQueue() is [{ State: UploadItemState.Paused }]);
         return (n, d);

@@ -24,7 +24,7 @@ public class UploadResumeTests
         int calls = 0;
         e.Tg.UploadGate = ct => Interlocked.Increment(ref calls) >= 3 ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
         e.Engine.ResumeQueue();
-        await WaitFor(() => Count(e) == 2 && e.Engine.GetUploadQueue() is [{ State: UploadItemState.Uploading }]);
+        await WaitFor(() => Volatile.Read(ref calls) >= 3 && Count(e) == 2 && e.Engine.GetUploadQueue() is [{ State: UploadItemState.Uploading }]);
         e.Engine.PauseUpload(n.Id);
         await WaitFor(() => e.Engine.GetUploadQueue() is [{ State: UploadItemState.Paused }]);
         return (n, d);
@@ -171,7 +171,7 @@ public class UploadResumeDiscoveryTests
         e.Tg.UploadGate = ct => Interlocked.Increment(ref calls) >= 3 ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
         e.Engine.ResumeQueue();
         // 2 bo'lak tayyor va 3-sida osilib turganini ANIQ kutamiz (vaqtga tayanmaymiz: yuklama ostida 100 ms yetmasdi)
-        for (int i = 0; i < 500 && !(Count2(e) == 2 && e.Engine.GetUploadQueue() is [{ State: UploadItemState.Uploading }]); i++) await Task.Delay(20);
+        for (int i = 0; i < 500 && !(Volatile.Read(ref calls) >= 3 && Count2(e) == 2 && e.Engine.GetUploadQueue() is [{ State: UploadItemState.Uploading }]); i++) await Task.Delay(20);
         e.Engine.PauseUpload(n.Id);
         for (int i = 0; i < 500 && !(e.Engine.GetUploadQueue() is [{ State: UploadItemState.Paused }]); i++) await Task.Delay(20);
         // pauzadagi fayl oynada 0% emas, ~66% ko'rinadi
@@ -223,7 +223,7 @@ public class ResumeAfterChunkSizeChangeTests
         int calls = 0;
         e.Tg.UploadGate = ct => Interlocked.Increment(ref calls) >= 3 ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
         e.Engine.ResumeQueue();
-        for (int i = 0; i < 500 && !(Count(e) == 2 && e.Engine.GetUploadQueue() is [{ State: UploadItemState.Uploading }]); i++) await Task.Delay(20);
+        for (int i = 0; i < 500 && !(Volatile.Read(ref calls) >= 3 && Count(e) == 2 && e.Engine.GetUploadQueue() is [{ State: UploadItemState.Uploading }]); i++) await Task.Delay(20);
         e.Engine.PauseUpload(n.Id);
         for (int i = 0; i < 500 && !(e.Engine.GetUploadQueue() is [{ State: UploadItemState.Paused }]); i++) await Task.Delay(20);
         return (n, d);

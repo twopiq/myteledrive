@@ -32,6 +32,7 @@ public class UploadQueueTests
         e.Engine.ResumeQueue();
         await WaitFor(() => Count(e) == 3);
         Assert.Equal(["c.bin", "b.bin", "a.bin"], Names(e)); // aynan navbat tartibida yuklandi
+        await WaitFor(() => e.Engine.GetUploadQueue().Count == 0);   // xabar Telegram'da paydo bo'lgach navbatdan chiqishi biroz kechikadi
         Assert.Empty(e.Engine.GetUploadQueue());
     }
 
@@ -51,6 +52,7 @@ public class UploadQueueTests
 
         e.Engine.ResumeUpload(a.Id);
         await WaitFor(() => Count(e) == 2);
+        await WaitFor(() => e.Engine.GetUploadQueue().Count == 0);   // xabar Telegram'da paydo bo'lgach navbatdan chiqishi biroz kechikadi
         Assert.Empty(e.Engine.GetUploadQueue());
     }
 
@@ -61,6 +63,7 @@ public class UploadQueueTests
         e.Engine.PauseQueue();
         var d = Data(); var n = await e.PutAsync(@"\keep.bin", d);
         e.Engine.CancelUpload(n.Id);
+        await WaitFor(() => e.Engine.GetUploadQueue().Count == 0);   // xabar Telegram'da paydo bo'lgach navbatdan chiqishi biroz kechikadi
         Assert.Empty(e.Engine.GetUploadQueue());
         e.Engine.ResumeQueue();
         await Task.Delay(300);
@@ -107,6 +110,7 @@ public class UploadQueueTests
         e.Engine.ResumeUpload(n.Id);
         await WaitFor(() => Count(e) == 1);
         Assert.Equal(d, await e.ReadAllAsync(n.Id, d.Length));
+        await WaitFor(() => e.Engine.GetUploadQueue().Count == 0);   // xabar Telegram'da paydo bo'lgach navbatdan chiqishi biroz kechikadi
         Assert.Empty(e.Engine.GetUploadQueue());
     }
 

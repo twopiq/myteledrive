@@ -42,6 +42,9 @@ public sealed class AppController : ObservableObject
     {
         _paths = paths; Config = config; _env = env; _hosts = hosts; _log = log ?? (_ => { });
         _updates = updates; _currentVersion = currentVersion;
+        TgDisk.Telegram.TransferLimits.Settings = config.ToLimits();
+        TgDisk.Telegram.TransferLimits.Upload.RateChanged = r => _log("Tezlik cheklovi (yuklash): " + (r <= 0 ? "yo'q" : $"{r / 1024} KiB/s"));
+        TgDisk.Telegram.TransferLimits.Download.RateChanged = r => _log("Tezlik cheklovi (yuklab olish): " + (r <= 0 ? "yo'q" : $"{r / 1024} KiB/s"));
     }
 
     private TgDisk.Updates.ReleaseInfo? _availableUpdate;
@@ -96,6 +99,31 @@ public sealed class AppController : ObservableObject
     }
     public PortablePaths PathsForUi => _paths;
 
+    /// <summary>
+    /// Sozlamalar oynasidan: qiymatlarni tekshiradi (Normalize), saqlaydi, tezlik cheklovini DARHOL qo'llaydi.
+    /// Qaytaradi: dastur qayta ishga tushirilgandagina kuchga kiradigan o'zgarish bormi.
+    /// </summary>
+    public bool ApplySettings(AppConfig updated)
+    {
+        var old = Config;
+        var n = updated.Normalize() with { DeviceId = old.DeviceId, SchemaVersion = old.SchemaVersion };
+        Config = n;
+        TgDisk.Telegram.TransferLimits.Settings = n.ToLimits();
+        if (n.UploadLimitKiBps != old.UploadLimitKiBps || n.DownloadLimitKiBps != old.DownloadLimitKiBps || n.LimitFromHour != old.LimitFromHour || n.LimitToHour != old.LimitToHour)
+        {
+            var (up, down) = TgDisk.Telegram.TransferLimits.EffectiveNow();
+            _log($"Tezlik cheklovi sozlandi: yuklash {n.UploadLimitKiBps} KiB/s, yuklab olish {n.DownloadLimitKiBps} KiB/s, soatlar {n.LimitFromHour}–{n.LimitToHour}; hozir amalda: yuklash {(up <= 0 ? "yo'q" : (up / 1024) + " KiB/s")}, yuklab olish {(down <= 0 ? "yo'q" : (down / 1024) + " KiB/s")}.");
+        }
+        try { AppConfigStore.Save(_paths.Config, n); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _log("Sozlamani saqlab bo'lmadi: " + e.Message); }
+        if (n.Language != old.Language) { Strings.Language = n.Language; LanguageChanged?.Invoke(n.Language); }
+        return n.ChunkSizeMiB != old.ChunkSizeMiB || n.ParallelTransfers != old.ParallelTransfers || n.CacheMaxGiB != old.CacheMaxGiB
+            || n.RetainedCacheMaxGiB != old.RetainedCacheMaxGiB || n.TrashRetentionDays != old.TrashRetentionDays
+            || n.KeepVersions != old.KeepVersions || n.SyncIntervalSeconds != old.SyncIntervalSeconds
+            || n.DailySyncTime != old.DailySyncTime || n.ImportByCategory != old.ImportByCategory || n.SyncChannelFolders != old.SyncChannelFolders || n.ThumbnailPrefetch != old.ThumbnailPrefetch
+            || n.ShareLan != old.ShareLan || n.SharePort != old.SharePort;
+    }
+
     private AppState _state = AppState.Starting;
     public AppState State { get => _state; private set { if (SetProperty(ref _state, value)) StateChanged?.Invoke(value); } }
     public event Action<AppState>? StateChanged;
@@ -108,6 +136,8 @@ public sealed class AppController : ObservableObject
     public bool KeyRequired { get; private set; }
 
     public int PendingUploads => _engine?.PendingUploads ?? 0;
+    /// <summary>Hozir yuklanayotgan yoki navbatda kutayotgan (to'xtatilmagan) fayllar soni; navbat to'xtatilgan bo'lsa 0.</summary>
+    public int ActiveUploads => _engine?.ActiveUploads ?? 0;
     /// <summary>Joriy yuklash: foiz/tezlik/qolgan vaqt (yo'q bo'lsa null). UI taymer bilan so'raydi.</summary>
     public TgDisk.Engine.UploadProgressInfo? UploadProgress => _engine?.UploadProgress;
     public string DrivePath => Config.DriveLetter + "\\";
@@ -204,16 +234,20 @@ public sealed class AppController : ObservableObject
                 protector: master is null ? null : new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master)));
             var cache = new BlockCache(_paths.BlockCache, (long)Config.CacheMaxGiB << 30);
             long chunk = ChunkPlanner.NormalizeChunkSize((long)Config.ChunkSizeMiB * ChunkPlanner.MiB, _gateway.IsPremium);
-            var opts = new EngineOptions(chunk, (int)(Config.ReadAheadMiB), EvictCacheAfterFullRead: Config.EvictCacheEarly);
+            var opts = new EngineOptions(chunk, (int)(Config.ReadAheadMiB), EvictCacheAfterFullRead: Config.EvictCacheEarly, RetainMaxBytes: (long)Config.RetainedCacheMaxGiB << 30,
+                RetentionDays: Config.TrashRetentionDays, KeepVersions: Config.KeepVersions);
             _engine = new DriveEngine(_meta, _gateway, channel, cache, _paths.Staging,
-                Path.Combine(_paths.AccountDir(AccountId), "outbox.txt"), opts);
+                Path.Combine(_paths.AccountDir(AccountId), "outbox.txt"), opts, new FloodPolicy(log: _log));
             _engine.Log = _log;
             _engine.Exclude = new ExcludeMatcher(Config.ExcludePatterns);
             _engine.FolderChannels = Config.FolderChannels;
+            _engine.ImportByCategory = Config.ImportByCategory;
+            _engine.SyncChannelFolders = Config.SyncChannelFolders;
+            _backup = new BackupRunner(_engine, _paths.AccountDir(AccountId)) { Log = _log };
+            _engine.ThumbnailPrefetch = Config.ThumbnailPrefetch;
             _engine.ChannelTitlePrefix = Config.ControlChannelTitle;
-            // Shifrlash UI vaqtincha olib tashlangan: yangi fayllar shifrlanmaydi; avval shifrlangan fayllar (kalit vault'da bo'lsa) o'qilaveradi.
-            if (master is not null) _engine.Crypto = new EngineCrypto(master, false);
-            _sync = new IndexSync(_meta, _gateway, channel, Config.DeviceId, new FloodPolicy())
+            if (master is not null) _engine.Crypto = new EngineCrypto(master, _vault!.Get(KeyEncryptNew) != "0");
+            _sync = new IndexSync(_meta, _gateway, channel, Config.DeviceId, new FloodPolicy(log: _log))
             {
                 Protector = master is null ? null : new AesGcmIndexProtector(KeyHierarchy.DeriveIndexKey(master)),
                 Bundle = KeyBundle.FromJson(_vault!.Get(KeyBundleName)),
@@ -221,7 +255,6 @@ public sealed class AppController : ObservableObject
                 SkipNode = n => n.Kind == NodeKind.File && n.Current is null && _engine!.IsExcluded(n.Name), // sinxronlanmaydigan fayllar indeksga ham kirmaydi
             };
             _fs = new DriveFileSystem(_engine, TimeSpan.FromSeconds(Config.FlushDelaySeconds), _log);
-            await _engine.RunOutboxAsync(ct).ConfigureAwait(false); // oldingi sessiyadan qolgan yuklashlar
 
             if (managerOnly) { _host = null; Message = Strings.ManagerOnlyActive; }
             else
@@ -233,7 +266,10 @@ public sealed class AppController : ObservableObject
                     : fallback is null ? null : (_host.AccessInfo is { } url ? Strings.FallbackUnmapped(url) : Strings.FallbackActive);
             }
             State = AppState.Mounted;
+            _engine.StartOutboxInBackground(); // oldingi sessiyadan qolgan yuklashlar: diskni ulashni kutdirmaydi
             StartSyncLoop();
+            RestartBackupWatchers();
+            StartShare();
         }
         catch (Exception e) when (e is not OperationCanceledException) { Fail(e); }
     }
@@ -305,23 +341,35 @@ public sealed class AppController : ObservableObject
             if (string.IsNullOrEmpty(password)) throw new System.Security.Cryptography.CryptographicException("Parol bo'sh.");
             await Task.Run(() => bundle.Unwrap(password), ct).ConfigureAwait(false); // noto'g'ri parol — CryptographicException
         }
+        bool encryptNewBefore = EncryptNewFiles;
         SetEncryptNewFiles(false); // bundan keyin yuklanadigan hamma narsa ochiq holda
-        var files = _meta.LiveFilesWithContent().Where(n => n.Current!.Encrypted && n.Size > 0).ToList();
-        int done = 0; progress?.Invoke(0, files.Count);
-        foreach (var f in files)
+        int done = 0;
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            await _engine.PrepareWriteAsync(f.Id, truncate: false, ct).ConfigureAwait(false); // shifrlangan versiyani ochib staging'ga oladi
-            var first = new byte[1];
-            if (await _engine.ReadAsync(f.Id, 0, first, ct).ConfigureAwait(false) < 1) throw new IOException("Faylni o'qib bo'lmadi: " + f.Name);
-            _engine.Write(f.Id, 0, first); // o'zgarmagan bayt: faylni "o'zgargan" deb belgilaydi, yangi versiya ochiq holda yuklanadi
-            await _engine.FlushAsync(f.Id, ct).ConfigureAwait(false);
-            done++;
-            progress?.Invoke(done, files.Count);
+            var files = _meta.LiveFilesWithContent().Where(n => n.Current!.Encrypted && n.Size > 0).ToList();
+            progress?.Invoke(0, files.Count);
+            foreach (var f in files)
+            {
+                ct.ThrowIfCancellationRequested();
+                await _engine.PrepareWriteAsync(f.Id, truncate: false, ct).ConfigureAwait(false); // shifrlangan versiyani ochib staging'ga oladi
+                var first = new byte[1];
+                if (await _engine.ReadAsync(f.Id, 0, first, ct).ConfigureAwait(false) < 1) throw new IOException("Faylni o'qib bo'lmadi: " + f.Name);
+                _engine.Write(f.Id, 0, first); // o'zgarmagan bayt: faylni "o'zgargan" deb belgilaydi, yangi versiya ochiq holda yuklanadi
+                await _engine.FlushAsync(f.Id, ct).ConfigureAwait(false);
+                done++;
+                progress?.Invoke(done, files.Count);
+            }
+            var left = _meta.LiveFilesWithContent().Count(n => n.Current!.Encrypted && n.Size > 0);
+            if (left > 0) throw new IOException(Strings.EncDisableIncomplete(left));
         }
-        var left = _meta.LiveFilesWithContent().Count(n => n.Current!.Encrypted && n.Size > 0);
-        if (left > 0) throw new IOException($"{left} ta fayl hali shifrlangan holda — shifrlash o'chirilmadi (qayta urinib ko'ring).");
+        catch
+        {
+            // o'chirish bajarilmadi: shifrlash yoqilgan qoladi, shuning uchun yangi fayllar yana shifrlanishi SHART (aks holda ochiq yuklanib qoladi)
+            SetEncryptNewFiles(encryptNewBefore);
+            throw;
+        }
 
+        await _engine.PurgeEncryptedLeftoversAsync(ct).ConfigureAwait(false); // kalitsiz o'qib bo'lmaydigan eski versiyalar/savat
         _engine.Crypto = null;
         _meta.SetProtector(null);
         if (_sync is not null) { _sync.Protector = null; _sync.Bundle = null; }
@@ -372,6 +420,14 @@ public sealed class AppController : ObservableObject
     }
 
     /// <summary>Kutayotgan yuklashlarni darhol yuboradi.</summary>
+    /// <summary>Diskni tekshiradi (faqat o'qiydi): fayl bo'laklari Telegram'da bormi. Dvigatel ishlamayotgan bo'lsa null.</summary>
+    public async Task<IntegrityReport?> VerifyIntegrityAsync(CancellationToken ct = default)
+    {
+        if (_engine is null) return null;
+        try { return await _engine.VerifyIntegrityAsync(ct).ConfigureAwait(false); }
+        catch (Exception e) when (e is not OperationCanceledException) { Message = LogRedactor.Redact(e.Message); _log("Yaxlitlik tekshiruvi xatosi: " + Message); return null; }
+    }
+
     public async Task SyncNowAsync(CancellationToken ct = default)
     {
         if (_fs is null || _engine is null) return;
@@ -383,6 +439,8 @@ public sealed class AppController : ObservableObject
             if (Config.ImportChannelFiles) await Phase("kanal fayllarini import qilish", () => _engine.ImportForeignAsync(ct)).ConfigureAwait(false);
             Message = null;
             await Phase("indeks almashish", () => SyncIndexAsync(ct)).ConfigureAwait(false);
+            if (Config.SyncChannelFolders) await Phase("papka kanallari", () => _engine.SyncChannelFoldersAsync(ct)).ConfigureAwait(false); // indeksdan keyin: boshqa qurilmaning bog'lashlari ko'rinadi
+            if (Config.BackupJobs.Length > 0) await Phase("zaxiralash", () => RunBackupsAsync(null, ct)).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException) { Message = LogRedactor.Redact(e.Message); _log("Sinxronlash xatosi: " + Message); }
     }
@@ -399,9 +457,19 @@ public sealed class AppController : ObservableObject
     /// <summary>Davriy fon sinxronlash (Config.SyncIntervalSeconds > 0 bo'lsa). Xatolar loopni to'xtatmaydi.</summary>
     private void StartSyncLoop()
     {
-        if (Config.SyncIntervalSeconds <= 0 || _syncLoopTask is { IsCompleted: false }) return;
+        if ((Config.SyncIntervalSeconds <= 0 && SyncSchedule.Next(DateTime.Now, Config.DailySyncTime) is null) || _syncLoopTask is { IsCompleted: false }) return;
         _syncLoop = new CancellationTokenSource();
-        var ct = _syncLoop.Token; var period = TimeSpan.FromSeconds(Config.SyncIntervalSeconds);
+        var ct = _syncLoop.Token; var period = TimeSpan.FromSeconds(Math.Max(Config.SyncIntervalSeconds, 15));
+        string daily = Config.DailySyncTime; bool periodic = Config.SyncIntervalSeconds > 0;
+        if (!periodic)
+        {
+            _syncLoopTask = Task.Run(async () =>
+            {
+                try { await DailyLoopAsync(daily, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { }
+            });
+            return;
+        }
         _syncLoopTask = Task.Run(async () =>
         {
             using var timer = new PeriodicTimer(period);
@@ -409,10 +477,86 @@ public sealed class AppController : ObservableObject
             {
                 // yangi qurilmada fayllar 5 daqiqa kutmasdan ko'rinishi uchun: ulangandan keyin darhol bir marta sinxronlaymiz
                 await SyncTickAsync(ct).ConfigureAwait(false);
+                var dailyTask = SyncSchedule.Next(DateTime.Now, daily) is null ? Task.CompletedTask : DailyLoopAsync(daily, ct);
                 while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false)) await SyncTickAsync(ct).ConfigureAwait(false);
+                await dailyTask.ConfigureAwait(false);
             }
             catch (OperationCanceledException) { }
         });
+    }
+
+    /// <summary>Har kuni belgilangan vaqtda sinxronlaydi (kompyuter uxlab qolsa, uyg'ongach ham o'sha kunning vaqti o'tgan bo'lsa keyingi kunga o'tadi).</summary>
+    private async Task DailyLoopAsync(string time, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && SyncSchedule.Next(DateTime.Now, time) is { } at)
+        {
+            _log($"Kunlik sinxronlash rejalashtirildi: {at:yyyy-MM-dd HH:mm}.");
+            while (DateTime.Now < at) await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, Math.Max(1, (at - DateTime.Now).TotalSeconds))), ct).ConfigureAwait(false);
+            _log("Kunlik sinxronlash boshlandi.");
+            await SyncTickAsync(ct).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromSeconds(61), ct).ConfigureAwait(false); // bir daqiqada ikki marta ishga tushmasin
+        }
+    }
+
+    // ---------------- papkani zaxiralash ----------------
+    private ShareServer? _shareServer;
+    private ShareStore? _shareStore;
+    /// <summary>Ulashish xizmati (disk ulangach mavjud).</summary>
+    public ShareService? Share { get; private set; }
+
+    private void StartShare()
+    {
+        if (_engine is null) return;
+        try
+        {
+            _shareStore ??= new ShareStore(Path.Combine(_paths.AccountDir(AccountId), "shares.json"));
+            _shareServer = new ShareServer(_engine, _shareStore, _log);
+            _shareServer.Start(Config.SharePort, Config.ShareLan);
+        }
+        catch (IOException e) { _log("Ulashish serveri ishga tushmadi: " + e.Message); _shareServer = null; }
+        Share = new ShareService(_engine, _shareStore!, _shareServer);
+    }
+
+    private BackupRunner? _backup;
+    private BackupWatcher? _backupWatcher;
+    private readonly SemaphoreSlim _backupGate = new(1, 1);
+    private string? _backupStatus;
+    /// <summary>Oxirgi zaxiralash natijasi (oynada ko'rsatiladi).</summary>
+    public string? BackupStatus { get => _backupStatus; private set => SetProperty(ref _backupStatus, value); }
+
+    /// <summary>Zaxira vazifalarini bajaradi (only — faqat shu vazifa). Bir vaqtda faqat bitta ishga tushadi; xato bitta vazifani to'xtatadi, boshqalarni emas.</summary>
+    public async Task RunBackupsAsync(Guid? only, CancellationToken ct = default)
+    {
+        if (_backup is null || State != AppState.Mounted) return;
+        await _backupGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            foreach (var job in Config.BackupJobs.Where(j => j.Enabled && (only is null || j.Id == only)))
+            {
+                try
+                {
+                    var r = await _backup.RunAsync(job, ct).ConfigureAwait(false);
+                    BackupStatus = Strings.BackupResult(job.Target, r.Copied, r.Unchanged, r.Deleted, r.Skipped);
+                }
+                catch (DirectoryNotFoundException) { BackupStatus = Strings.BackupSourceMissing(job.Source); _log($"Zaxira '{job.Target}': manba papka topilmadi ({job.Source}) — hech narsa o'chirilmadi."); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { BackupStatus = Strings.BackupFailed(job.Target, LogRedactor.Redact(e.Message)); _log($"Zaxira '{job.Target}' xatosi: {LogRedactor.Redact(e.Message)}"); }
+            }
+        }
+        finally { _backupGate.Release(); }
+    }
+
+    /// <summary>Vazifalar ro'yxatini saqlaydi va kuzatuvchilarni yangilaydi.</summary>
+    public void SetBackupJobs(IEnumerable<BackupJob> jobs)
+    {
+        ApplySettings(Config with { BackupJobs = [.. jobs] });
+        RestartBackupWatchers();
+    }
+
+    private void RestartBackupWatchers()
+    {
+        _backupWatcher?.Dispose(); _backupWatcher = null;
+        if (Config.BackupJobs.Length == 0 || State != AppState.Mounted) return;
+        _backupWatcher = new BackupWatcher(Config.BackupJobs, id => _ = RunBackupsAsync(id), TimeSpan.FromSeconds(20));
     }
 
     /// <summary>Bitta davriy sinxronlash qadami: kutayotgan yuklashlar + indeks almashish. Xatolar log'ga yoziladi.</summary>
@@ -426,6 +570,8 @@ public sealed class AppController : ObservableObject
             if (Config.RemoveDeletedFromTelegram) await Phase("Telegram'da o'chirilganlarni tekshirish", () => _engine.RemoveVanishedAsync(ct)).ConfigureAwait(false); // Telegram'da o'chirilganlar diskdan ham ketadi
             if (Config.ImportChannelFiles) await Phase("kanal fayllarini import qilish", () => _engine.ImportForeignAsync(ct)).ConfigureAwait(false); // kanalga forward qilingan fayllar
             await Phase("indeks almashish", () => SyncIndexAsync(ct)).ConfigureAwait(false);
+            if (Config.SyncChannelFolders) await Phase("papka kanallari", () => _engine.SyncChannelFoldersAsync(ct)).ConfigureAwait(false); // indeksdan keyin: boshqa qurilmaning bog'lashlari ko'rinadi
+            if (Config.BackupJobs.Length > 0) await Phase("zaxiralash", () => RunBackupsAsync(null, ct)).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException) { _log("Davriy sinxronlash xatosi: " + LogRedactor.Redact(e.Message)); }
     }
@@ -508,6 +654,9 @@ public sealed class AppController : ObservableObject
         State = AppState.Stopping;
         try
         {
+            _backupWatcher?.Dispose(); _backupWatcher = null;
+            if (_shareServer is not null) { await _shareServer.DisposeAsync().ConfigureAwait(false); _shareServer = null; }
+            Share = null;
             if (_syncLoop is not null) { _syncLoop.Cancel(); try { await (_syncLoopTask ?? Task.CompletedTask).ConfigureAwait(false); } catch (OperationCanceledException) { } }
             // Muloyim to'xtatish: kichik fayllar yuklanib ulgurishi uchun qisqa muhlat; katta yuklash tugamasa BEKOR qilinadi
             // (fayl staging/outbox'da qoladi va keyingi ishga tushirishda davom etadi) — dastur hech qachon yuklash tugashini kutib qotib qolmaydi.

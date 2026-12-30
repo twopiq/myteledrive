@@ -25,7 +25,7 @@ public class ChunkPlannerTests
         Assert.Throws<ArgumentException>(() => ChunkPlanner.Plan(10, 1000));
 
     [Theory]
-    [InlineData(0, false, 256)]
+    [InlineData(0, false, 64)]
     [InlineData(5000, false, 2000)]
     [InlineData(5000, true, 3900)]
     [InlineData(1024, false, 1024)]

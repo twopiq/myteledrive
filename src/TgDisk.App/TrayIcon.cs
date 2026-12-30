@@ -45,7 +45,7 @@ internal sealed class TrayIcon : IDisposable
             var mi = new ToolStripMenuItem(item.Text) { Enabled = item.Enabled };
             mi.Click += (_, _) => ActionInvoked?.Invoke(a);
             menu.Items.Add(mi);
-            if (a == TrayAction.SyncNow) menu.Items.Add(new ToolStripSeparator());
+            if (a == TrayAction.UploadQueue) menu.Items.Add(new ToolStripSeparator());
         }
     }
 

@@ -1,6 +1,6 @@
 namespace TgDisk.Presentation;
 
-public enum TrayAction { OpenWindow, OpenDrive, SyncNow, Quit }
+public enum TrayAction { OpenWindow, OpenDrive, SyncNow, UploadQueue, Quit }
 
 public sealed record TrayItem(TrayAction Action, string Text, bool Enabled);
 
@@ -13,6 +13,7 @@ public static class TrayMenuModel
         new(TrayAction.OpenDrive, Strings.TrayOpenDrive, state == AppState.Mounted),
         new(TrayAction.SyncNow, pendingUploads > 0 ? $"{Strings.TraySync} ({pendingUploads})" : Strings.TraySync,
             state == AppState.Mounted),
+        new(TrayAction.UploadQueue, Strings.TrayQueueN(pendingUploads), state == AppState.Mounted),
         new(TrayAction.Quit, Strings.TrayQuit, state != AppState.Stopping),
     ];
 

@@ -469,3 +469,31 @@ public class StopTests
         Assert.Equal(AppState.Stopped, c.State);
     }
 }
+
+public class EncryptionDisableFailureTests
+{
+    [Fact]
+    public async Task FailedDisable_KeepsEncryptNewFilesOn()
+    {
+        var sb = new Sandbox(); using var _ = sb;
+        sb.SeedMachineVault(); sb.Env.Tg.SessionExists = true;
+        var c = sb.Controller(); c.KdfParams = new Argon2Params(1024, 1, 1);
+        await c.InitializeAsync();
+        c.EnableEncryption("parol-12345");
+        Assert.True(c.EncryptNewFiles);
+        await Assert.ThrowsAnyAsync<Exception>(() => c.DisableEncryptionAsync("noto'g'ri-parol"));   // parol xato: hech narsa o'zgarmasin
+        Assert.True(c.EncryptNewFiles);
+        // haqiqiy muvaffaqiyatsizlik: shifrlangan fayl bor, navbat to'xtatilgan -> qayta yuklanmaydi -> "hali shifrlangan"
+        var n = c.Engine!.CreateFile(@"\a.bin");
+        await c.Engine.PrepareWriteAsync(n.Id, true); c.Engine.Write(n.Id, 0, new byte[1000]); await c.Engine.FlushAsync(n.Id);
+        for (int i = 0; i < 500 && c.Engine.PendingUploads > 0; i++) await Task.Delay(20);
+        Assert.True(c.Engine.PendingUploads == 0);
+        c.Engine.PauseQueue();
+        await Assert.ThrowsAsync<IOException>(() => c.DisableEncryptionAsync("parol-12345"));
+        Assert.True(c.EncryptionEnabled);
+        Assert.True(c.EncryptNewFiles);                                                               // muvaffaqiyatsiz o'chirishdan keyin ham yangi fayllar shifrlanadi
+        c.SetEncryptNewFiles(false);                                                                  // foydalanuvchi o'zi o'chirgan bo'lsa — o'chiq qoladi
+        await Assert.ThrowsAnyAsync<Exception>(() => c.DisableEncryptionAsync("parol-12345"));
+        Assert.False(c.EncryptNewFiles);
+    }
+}

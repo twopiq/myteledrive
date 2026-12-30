@@ -8,7 +8,7 @@ public static class ChunkPlanner
     public const long MiB = 1024 * 1024;
     /// <summary>Telegram upload.getFile bloki.</summary>
     public const long BlockSize = MiB;
-    public const long MinChunk = 256 * MiB;
+    public const long MinChunk = 64 * MiB;
     public const long DefaultChunk = 1024 * MiB;
     public const long MaxChunkFree = 2000 * MiB;       // 2 097 152 000 baytdan kichik
     public const long MaxChunkPremium = 3900 * MiB;    // 4 194 304 000 baytdan kichik

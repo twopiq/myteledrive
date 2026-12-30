@@ -117,6 +117,100 @@ public static class Strings
     public static string RemoteIndexEncrypted => T("Boshqa qurilma indeksi shifrlangan: kalitni tiklang (parol yoki tiklash kaliti).",
         "The other device's index is encrypted: restore the key (password or recovery key).",
         "Индекс другого устройства зашифрован: восстановите ключ (пароль или ключ восстановления).");
+    public static string SetFrom => T("dan", "from", "с");
+    public static string SetTo => T("gacha", "to", "до");
+    public static string LimitActive(long upKiB, long downKiB) => T(
+        $"Tezlik cheklovi hozir yoqilgan: yuklash {Lim(upKiB, "cheklanmagan")}, yuklab olish {Lim(downKiB, "cheklanmagan")}",
+        $"Speed limit is active now: upload {Lim(upKiB, "unlimited")}, download {Lim(downKiB, "unlimited")}",
+        $"Ограничение скорости сейчас включено: отправка {Lim(upKiB, "без ограничений")}, загрузка {Lim(downKiB, "без ограничений")}");
+    private static string Lim(long kib, string none) => kib <= 0 ? none : kib >= 1024 ? $"{kib / 1024.0:0.#} MiB/s" : $"{kib} KiB/s";
+    public static string SetBtn => T("Sozlamalar", "Settings", "Настройки");
+    public static string SetTitle => T("Sozlamalar", "Settings", "Настройки");
+    public static string SetSpeedGroup => T("Tezlik cheklovi", "Speed limit", "Ограничение скорости");
+    public static string SetUpLimit => T("Yuklash tezligi, KiB/s (0 — cheklanmagan)", "Upload speed, KiB/s (0 = unlimited)", "Скорость отправки, КиБ/с (0 — без ограничений)");
+    public static string SetDownLimit => T("Yuklab olish tezligi, KiB/s (0 — cheklanmagan)", "Download speed, KiB/s (0 = unlimited)", "Скорость загрузки, КиБ/с (0 — без ограничений)");
+    public static string SetHours => T("Cheklov faqat shu soatlarda (boshlanish, tugash)", "Limit applies only during these hours (start, end)", "Ограничение только в эти часы (начало, конец)");
+    public static string SetSpeedHint => T("Soatlar 0–23. Ikkalasi bir xil bo'lsa — cheklov doim amal qiladi. Masalan 9 – 18: ish vaqtida sekin; 22 – 7: faqat tunda.",
+        "Hours 0–23. If both are equal the limit always applies. E.g. 9 – 18: slow during work hours; 22 – 7: only at night.",
+        "Часы 0–23. Если оба равны — ограничение действует всегда. Например 9 – 18: медленно в рабочее время; 22 – 7: только ночью.");
+    public static string SetStorageGroup => T("Saqlash va kesh", "Storage and cache", "Хранение и кэш");
+    public static string SetTrashDays => T("Savatda saqlash, kun (0 — darhol o'chirish)", "Keep in trash, days (0 = delete at once)", "Хранить в корзине, дней (0 — удалять сразу)");
+    public static string SetVersions => T("Saqlanadigan eski versiyalar soni", "Old versions to keep", "Сколько старых версий хранить");
+    public static string SetChunk => T("Bo'lak hajmi, MiB (64–3900)", "Chunk size, MiB (64–3900)", "Размер части, МиБ (64–3900)");
+    public static string SetParallel => T("Parallel yuborish (1–16)", "Parallel transfers (1–16)", "Параллельных передач (1–16)");
+    public static string SetCache => T("Kesh hajmi, GiB", "Cache size, GiB", "Размер кэша, ГиБ");
+    public static string SetRetained => T("Yuklangan fayl nusxalari chegarasi, GiB", "Uploaded-file copies limit, GiB", "Лимит копий загруженных файлов, ГиБ");
+    public static string SetSync => T("Sinxronlash oralig'i, soniya (0 — o'chiq)", "Sync interval, seconds (0 = off)", "Интервал синхронизации, сек (0 — выкл.)");
+    public static string SetDaily => T("Har kuni sinxronlash vaqti (SS:DD, bo'sh — o'chiq)", "Daily sync time (HH:MM, empty = off)", "Ежедневная синхронизация в (ЧЧ:ММ, пусто — выкл.)");
+    public static string SetImportCat => T("Telegramdan import qilingan fayllarni turi bo'yicha papkalarga ajratish", "Sort imported Telegram files into folders by type", "Раскладывать импортированные файлы Telegram по папкам по типу");
+    public static string SetChanFolders => T("Telegram kanallari ⇄ papkalar (\"TgDisk · Nom\" kanali papka bo'ladi, nomlar ikki tomonga o'zgaradi)", "Telegram channels ⇄ folders (a \"TgDisk · Name\" channel becomes a folder, renames sync both ways)", "Каналы Telegram ⇄ папки (канал «TgDisk · Имя» становится папкой, переименование в обе стороны)");
+    public static string SetPrefetch => T("Papka ochilganda ikonka/eskizlarni oldindan yuklash", "Prefetch icons/thumbnails when a folder opens", "Предзагружать значки и миниатюры при открытии папки");
+    public static string SetSave => T("Saqlash", "Save", "Сохранить");
+    public static string SetCancel => T("Bekor qilish", "Cancel", "Отмена");
+    public static string SetRestartNote => T("Saqlandi. Tezlik cheklovi darhol ishlaydi; qolgan o'zgarishlar dasturni qayta ishga tushirgandan keyin kuchga kiradi.",
+        "Saved. Speed limits apply immediately; other changes take effect after restarting the app.",
+        "Сохранено. Ограничения скорости действуют сразу; остальные изменения — после перезапуска приложения.");
+    public static string BackupBtn => T("Zaxiralash", "Backup", "Резервное копирование");
+    public static string BackupTitle => T("Papkani avtomatik zaxiralash", "Automatic folder backup", "Автоматическое копирование папок");
+    public static string BackupHint => T("Tanlangan Windows papkasi T:\\Backup\\... ga bir tomonlama nusxalanadi (manba o'zgarmaydi). O'zgarishlar kuzatiladi va sinxronlashda yangilanadi.", "The chosen Windows folder is copied one-way to T:\\Backup\\... (the source is never changed). Changes are watched and updated on sync.", "Выбранная папка Windows копируется в T:\\Backup\\... в одну сторону (источник не меняется). Изменения отслеживаются и обновляются при синхронизации.");
+    public static string BackupAdd => T("Papka qo'shish…", "Add folder…", "Добавить папку…");
+    public static string BackupRemove => T("Olib tashlash", "Remove", "Удалить");
+    public static string BackupRunNow => T("Hozir zaxiralash", "Back up now", "Копировать сейчас");
+    public static string BackupMirror => T("O'chirishni aks ettirish (manbadan o'chgan fayllar savatga)", "Mirror deletions (files removed from the source go to the trash)", "Зеркалировать удаления (удалённые в источнике файлы уходят в корзину)");
+    public static string BackupColSource => T("Manba papka", "Source folder", "Папка-источник");
+    public static string BackupColTarget => T("Diskdagi nomi", "Name on disk", "Имя на диске");
+    public static string BackupColMirror => T("O'chirishni aks ettirish", "Mirror deletions", "Зеркалировать удаления");
+    public static string BackupNone => T("Zaxira vazifasi yo'q.", "No backup jobs.", "Задач копирования нет.");
+    public static string BackupResult(string name, int copied, int same, int deleted, int skipped) =>
+        T($"'{name}': nusxalandi {copied}, o'zgarmagan {same}, savatga {deleted}, o'tkazildi {skipped}.", $"'{name}': copied {copied}, unchanged {same}, to trash {deleted}, skipped {skipped}.", $"«{name}»: скопировано {copied}, без изменений {same}, в корзину {deleted}, пропущено {skipped}.");
+    public static string BackupSourceMissing(string path) => T($"Manba papka topilmadi: {path}. Hech narsa o'chirilmadi.", $"Source folder not found: {path}. Nothing was deleted.", $"Папка-источник не найдена: {path}. Ничего не удалено.");
+    public static string BackupFailed(string name, string error) => T($"'{name}' zaxirasi xato: {error}", $"Backup '{name}' failed: {error}", $"Ошибка копирования «{name}»: {error}");
+    public static string BackupConfirmRemove => T("Vazifa olib tashlansinmi? Diskdagi zaxira nusxalar o'chirilmaydi.", "Remove the job? Backup copies already on the disk are kept.", "Удалить задачу? Уже сохранённые копии на диске останутся.");
+    public static string ShareBtn => T("Ulashish", "Share", "Поделиться");
+    public static string ShareTitle => T("Ulashish havolasi", "Share link", "Ссылка для доступа");
+    public static string ShareHint => T("Havola faqat shu faylni beradi. Muddati yoki yuklashlar soni tugagach, yoki bekor qilinganda ishlamaydi. Kompyuter yoqilgan va TgDisk ishlab turishi kerak.", "The link gives only this file. It stops working when it expires, reaches its download limit or is revoked. This computer must be on and TgDisk running.", "Ссылка отдаёт только этот файл. Она перестаёт работать по истечении срока, лимита скачиваний или после отзыва. Компьютер должен быть включён, а TgDisk запущен.");
+    public static string ShareHours => T("Amal qilish muddati (soat):", "Valid for (hours):", "Срок действия (часов):");
+    public static string ShareMax => T("Yuklashlar soni (0 — cheksiz):", "Download limit (0 = unlimited):", "Лимит скачиваний (0 — без лимита):");
+    public static string ShareCreate => T("Havola yaratish", "Create link", "Создать ссылку");
+    public static string ShareCopy => T("Nusxalash", "Copy", "Копировать");
+    public static string ShareRevoke => T("Bekor qilish", "Revoke", "Отозвать");
+    public static string ShareColUrl => T("Havola", "Link", "Ссылка");
+    public static string ShareColFile => T("Fayl", "File", "Файл");
+    public static string ShareColUntil => T("Muddati", "Expires", "Истекает");
+    public static string ShareColUsed => T("Yuklangan", "Downloads", "Скачиваний");
+    public static string ShareNone => T("Faol havola yo'q.", "No active links.", "Активных ссылок нет.");
+    public static string ShareCopied => T("Havola nusxalandi.", "Link copied.", "Ссылка скопирована.");
+    public static string ShareLocalOnly => T("Havola faqat shu kompyuterda ochiladi. Boshqa qurilmalar uchun Sozlamalarda tarmoq rejimini yoqing.", "The link opens on this computer only. Enable network mode in Settings for other devices.", "Ссылка открывается только на этом компьютере. Для других устройств включите сетевой режим в настройках.");
+    public static string ShareEncrypted => T("Shifrlangan faylni ulashib bo'lmaydi.", "An encrypted file cannot be shared.", "Зашифрованный файл нельзя передать по ссылке.");
+    public static string ShareNotUploaded => T("Fayl hali Telegram'ga yuklanmagan. Yuklash tugagach urinib ko'ring.", "The file is not uploaded to Telegram yet. Try again when the upload finishes.", "Файл ещё не загружен в Telegram. Повторите после окончания загрузки.");
+    public static string ShareServerOff => T("Ulashish serveri ishlamayapti (port band yoki ruxsat yo'q).", "The share server is not running (port busy or no permission).", "Сервер ссылок не запущен (порт занят или нет прав).");
+    public static string ShareNotFile => T("Faqat faylni ulashish mumkin (papkani emas).", "Only a file can be shared (not a folder).", "Можно поделиться только файлом (не папкой).");
+    public static string SetShareLan => T("Ulashish havolalari tarmoqdagi boshqa qurilmalarga ham ochiq (qayta ishga tushirish kerak)", "Share links open for other devices on the network too (restart required)", "Ссылки доступны и другим устройствам в сети (нужен перезапуск)");
+    public static string TrashBtn => T("Savat", "Trash", "Корзина");
+    public static string TrashTitle => T("Savat", "Trash", "Корзина");
+    public static string TrashEmpty => T("Savat bo'sh.", "Trash is empty.", "Корзина пуста.");
+    public static string TrashSummary(int n) => T($"Savatda {n} ta fayl. Muddati tugagach Telegram'dan ham o'chadi.", $"{n} file(s) in trash. Removed from Telegram after they expire.", $"В корзине файлов: {n}. После истечения срока удаляются и из Telegram.");
+    public static string TrashRestore => T("Tiklash", "Restore", "Восстановить");
+    public static string TrashDeleteForever => T("Butunlay o'chirish", "Delete forever", "Удалить навсегда");
+    public static string TrashEmptyAll => T("Savatni bo'shatish", "Empty trash", "Очистить корзину");
+    public static string TrashConfirmForever(int n) => T($"{n} ta faylni butunlay o'chirasizmi? Telegram'dan ham o'chadi va qaytarib bo'lmaydi.", $"Delete {n} file(s) forever? They are also removed from Telegram and cannot be recovered.", $"Удалить файлов навсегда: {n}? Они удалятся и из Telegram, восстановить нельзя.");
+    public static string TrashColName => T("Nomi", "Name", "Имя");
+    public static string TrashColDeleted => T("O'chirilgan", "Deleted", "Удалён");
+    public static string TrashColExpires => T("Saqlanish muddati", "Kept until", "Хранится до");
+    public static string VersionsBtn => T("Versiyalar", "Versions", "Версии");
+    public static string VersionsTitle => T("Fayl versiyalari", "File versions", "Версии файла");
+    public static string VersionsNone => T("Bu faylning oldingi versiyalari yo'q.", "This file has no earlier versions.", "У файла нет предыдущих версий.");
+    public static string VersionsRestore => T("Shu versiyani tiklash", "Restore this version", "Восстановить эту версию");
+    public static string VersionsColVersion => T("Versiya", "Version", "Версия");
+    public static string VersionsBusy => T("Fayl band (yozilmoqda yoki yuklanmoqda). Keyinroq urinib ko'ring.", "The file is busy (being written or uploaded). Try again later.", "Файл занят (записывается или загружается). Попробуйте позже.");
+    public static string VerifyBtn => T("Diskni tekshirish", "Check disk", "Проверить диск");
+    public static string VerifyFailed => T("Tekshirib bo'lmadi. Internetni va kirishni tekshiring.", "Could not check. Check your connection and sign-in.", "Не удалось проверить. Проверьте интернет и вход.");
+    public static string VerifyOk(int files, int chunks) => T($"Hammasi joyida: {files} ta fayl, {chunks} ta Telegram xabari tekshirildi.",
+        $"All good: {files} files, {chunks} Telegram messages checked.", $"Всё в порядке: проверено файлов {files}, сообщений Telegram {chunks}.");
+    public static string VerifyProblems(int n, string list) => T($"{n} ta faylda muammo topildi (hech narsa o'zgartirilmadi):\n{list}",
+        $"{n} file(s) have problems (nothing was changed):\n{list}", $"Найдены проблемы в файлах: {n} (ничего не изменено):\n{list}");
+    public static string FloodWaiting(string op, int seconds) => T($"Telegram {seconds} soniya kutdirmoqda ({op}). Dastur o'zi davom etadi.",
+        $"Telegram asks to wait {seconds} s ({op}). The app will continue by itself.", $"Telegram просит подождать {seconds} с ({op}). Приложение продолжит само.");
     public static string PendingUploadsLeft(int n) => T($"{n} ta fayl yuklanmagan; keyingi ishga tushirishda davom etadi.",
         $"{n} file(s) not uploaded yet; will continue on next start.", $"Не загружено файлов: {n}; продолжится при следующем запуске.");
 
@@ -163,12 +257,46 @@ public static class Strings
         $"Delete {n} item(s)? Folders are deleted with their contents.", $"Удалить элементов: {n}? Папки удаляются вместе с содержимым.");
     public static string FmPending(int n) => T($"Yuklanmoqda: {n}", $"Uploading: {n}", $"Загружается: {n}");
 
+    // Yuklash navbati
+    public static string TrayQueue => T("Yuklash navbati", "Upload queue", "Очередь загрузки");
+    public static string TrayQueueN(int n) => n > 0 ? $"{TrayQueue} ({n})" : TrayQueue;
+    public static string UqTitle => T("Yuklash navbati", "Upload queue", "Очередь загрузки");
+    public static string UqOpen => UqTitle;
+    public static string UqColNo => T("Tartib", "Order", "Порядок");
+    public static string UqColName => T("Fayl", "File", "Файл");
+    public static string UqColSize => T("Hajmi", "Size", "Размер");
+    public static string UqColState => T("Holati", "Status", "Состояние");
+    public static string UqColProgress => T("Jarayon", "Progress", "Прогресс");
+    public static string UqStateWaiting => T("Kutmoqda", "Waiting", "Ожидает");
+    public static string UqStateUploading => T("Yuklanmoqda", "Uploading", "Загружается");
+    public static string UqStatePaused => T("To'xtatilgan", "Paused", "Приостановлено");
+    public static string UqPauseAll => T("Hammasini to'xtatish", "Pause all", "Приостановить всё");
+    public static string UqResumeAll => T("Hammasini davom ettirish", "Resume all", "Продолжить всё");
+    public static string UqPause => T("To'xtatish", "Pause", "Приостановить");
+    public static string UqResume => T("Davom ettirish", "Resume", "Продолжить");
+    public static string UqRemove => T("Navbatdan olib tashlash", "Remove from queue", "Убрать из очереди");
+    public static string UqUp => T("Yuqoriga", "Move up", "Выше");
+    public static string UqDown => T("Pastga", "Move down", "Ниже");
+    public static string UqTop => T("Birinchiga", "To front", "В начало");
+    public static string UqEmpty => T("Navbat bo'sh.", "The queue is empty.", "Очередь пуста.");
+    public static string UqSummary(int n) => T($"Navbatda: {n} ta fayl", $"In queue: {n} file(s)", $"В очереди: {n}");
+    public static string UqPausedSummary(int n) => T($"Navbat to'xtatilgan — {n} ta fayl kutmoqda", $"Queue is paused — {n} file(s) waiting", $"Очередь приостановлена — ждут: {n}");
+    public static string UqRestartNote => T("Yuklanayotgan faylni to'xtatsangiz, tayyor bo'laklar saqlanadi va davom ettirilganda faqat qolgani yuklanadi.",
+        "If you pause an uploading file, finished parts are kept and only the rest is uploaded on resume.", "При паузе загружаемого файла готовые части сохраняются, при продолжении докачивается только остаток.");
+    public static string UqConfirmRemove(int n) => T(
+        $"{n} ta faylni navbatdan olib tashlaysizmi? Yangi fayl diskda (faqat shu kompyuterda) qoladi, o'zgartirilgan fayl oxirgi yuklangan versiyasiga qaytadi.",
+        $"Remove {n} file(s) from the queue? A new file stays on the drive (this computer only); a modified file reverts to its last uploaded version.",
+        $"Убрать файлов из очереди: {n}? Новый файл останется на диске (только на этом компьютере), изменённый вернётся к последней загруженной версии.");
+
     // XAML yorliqlari
     public static string EncTitle => T("TgDisk — shifrlash", "TgDisk — encryption", "TgDisk — шифрование");
     public static string EncInfo => T("AES-256-GCM: fayl nomlari va tarkibi Telegram'da ko'rinmaydi. Parol yoki tiklash kalitini yo'qotsangiz, shifrlangan fayllarni qaytarib bo'lmaydi.", "AES-256-GCM: file names and contents are not visible in Telegram. If you lose the password or the recovery key, encrypted files cannot be recovered.", "AES-256-GCM: имена и содержимое файлов не видны в Telegram. Если вы потеряете пароль и ключ восстановления, зашифрованные файлы не восстановить.");
     public static string EncPasswordLabel => T("Shifrlash paroli", "Encryption password", "Пароль шифрования");
     public static string RepeatPassword => T("Parolni takrorlang", "Repeat the password", "Повторите пароль");
     public static string EncEnableBtn => T("Shifrlashni yoqish", "Enable encryption", "Включить шифрование");
+    public static string AlreadyRunning => T("TgDisk allaqachon ishlamoqda (ehtimol, boshqa Windows foydalanuvchisi hisobida). Avval o'sha nusxani yoping.",
+        "TgDisk is already running (possibly under another Windows user). Close that instance first.",
+        "TgDisk уже запущен (возможно, под другим пользователем Windows). Сначала закройте тот экземпляр.");
     public static string EncOtherDevice => T("Boshqa qurilmada allaqachon yoqilganmi? Shu parolni kiriting:", "Already enabled on another device? Enter that password:", "Уже включено на другом устройстве? Введите тот же пароль:");
     public static string EncRestoreBtn => T("Kalitni kanaldan tiklash", "Restore key from channel", "Восстановить ключ из канала");
     public static string EncNewFiles => T("Yangi fayllarni shifrlash", "Encrypt new files", "Шифровать новые файлы");
@@ -178,6 +306,9 @@ public static class Strings
     public static string EncDisableBtn => T("Shifrlashni o'chirish", "Turn off encryption", "Отключить шифрование");
     public static string EncDisableConfirm => T("Shifrlash butunlay o'chiriladi: barcha shifrlangan fayllar ochiq holda qayta yuklanadi (katta fayllarda uzoq davom etadi), keyin kalit o'chiriladi. Davom etasizmi?", "Encryption will be turned off completely: all encrypted files are re-uploaded unencrypted (this can take long for big files), then the key is removed. Continue?", "Шифрование будет полностью отключено: все зашифрованные файлы загрузятся заново в открытом виде (для больших файлов это долго), затем ключ удалится. Продолжить?");
     public static string EncDisabling(int done, int total) => T($"Ochiq holatga o'tkazilmoqda: {done}/{total}…", $"Converting to plain: {done}/{total}…", $"Преобразование в открытый вид: {done}/{total}…");
+    public static string EncDisableIncomplete(int left) => T($"{left} ta fayl hali shifrlangan holda — shifrlash o'chirilmadi. Yuklash navbati to'xtatilgan bo'lsa, avval uni davom ettiring va qayta urinib ko'ring.",
+        $"{left} file(s) are still encrypted — encryption was not turned off. If the upload queue is paused, resume it first and try again.",
+        $"Файлов, которые всё ещё зашифрованы: {left} — шифрование не отключено. Если очередь загрузки приостановлена, сначала возобновите её и повторите.");
     public static string EncDisabled => T("Shifrlash o'chirildi.", "Encryption is turned off.", "Шифрование отключено.");
     public static string IndexKeyRequired => T("Indeks shifrlangan, bu foydalanuvchida kalit yo'q. «Shifrlash…» oynasida kalitni parol yoki tiklash kaliti bilan tiklang.", "The index is encrypted and this user has no key. In «Encryption…» restore it with the password or the recovery key.", "Индекс зашифрован, у этого пользователя нет ключа. В окне «Шифрование…» восстановите ключ паролем или ключом восстановления.");
     public static string EncRecoveryLabel => T("Yoki tiklash kaliti (64 belgi):", "Or recovery key (64 characters):", "Или ключ восстановления (64 символа):");

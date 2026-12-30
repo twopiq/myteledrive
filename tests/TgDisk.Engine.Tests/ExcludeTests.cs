@@ -35,6 +35,36 @@ public class ExcludeTests
     }
 
     [Fact]
+    public async Task ClearCaches_KeepsLocalOnlyCopyOfExcludedFile()
+    {
+        await using var e = await Env.CreateAsync();
+        e.Engine.Exclude = new ExcludeMatcher(["*.tmp"]);
+        var data = RandomNumberGenerator.GetBytes(5000);
+        var n = await e.PutAsync(@"\keep.tmp", data);
+        await e.Engine.DisposeAsync();
+        await Env.CreateAsync(reuse: e); // dastur qayta ishga tushdi: staging endi "ochiq" emas
+        e.Engine.Exclude = new ExcludeMatcher(["*.tmp"]);
+        e.Engine.ClearCaches(); // dastur yopilganda
+        Assert.Equal(data, await e.ReadAllAsync(n.Id, data.Length)); // yagona nusxa yo'qolmagan
+    }
+
+    [Fact]
+    public async Task Excluded_file_renamed_after_restart_gets_uploaded()
+    {
+        await using var e = await Env.CreateAsync();
+        e.Engine.Exclude = new ExcludeMatcher(["*.tmp"]);
+        var data = RandomNumberGenerator.GetBytes(5000);
+        var n = await e.PutAsync(@"\late.tmp", data);
+        await e.Engine.DisposeAsync();
+        await Env.CreateAsync(reuse: e);
+        e.Engine.Exclude = new ExcludeMatcher(["*.tmp"]);
+        e.Engine.Rename(@"\late.tmp", @"\final.docx");
+        for (int i = 0; i < 100 && Count(e) == 0; i++) await Task.Delay(100);
+        Assert.Equal(1, Count(e));
+        Assert.Equal(data, await e.ReadAllAsync(n.Id, data.Length));
+    }
+
+    [Fact]
     public async Task Excluded_temp_renamed_to_real_name_gets_uploaded()
     {
         await using var e = await Env.CreateAsync();

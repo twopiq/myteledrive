@@ -14,7 +14,9 @@ public sealed class SessionStream : Stream
     {
         _vault = vault; _key = key;
         var b64 = vault.Get(key);
-        _ms = b64 is null ? new MemoryStream() : new MemoryStream(Convert.FromBase64String(b64));
+        // MemoryStream(byte[]) KENGAYMAYDI: sessiya o'sganda (yangi DC kaliti) Write NotSupportedException berardi — shuning uchun bo'sh oqimga yozamiz
+        _ms = new MemoryStream();
+        if (b64 is not null) { var bytes = Convert.FromBase64String(b64); _ms.Write(bytes, 0, bytes.Length); _ms.Position = 0; }
     }
 
     private bool _dirty;
